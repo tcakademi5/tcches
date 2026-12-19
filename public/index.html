@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>tcches • tcchess — Ücretsiz Çevrimiçi, Botlu & Bulmacalı Satranç</title>
+  <meta name="description" content="tcches (tcchess / tc ches) - Lichess tarzı ücretsiz çevrimiçi satranç oyna, yapay zeka botla kapış, ELO puanı kazan ve 200 zorlu satranç bulmacası çöz!" />
+  <meta name="keywords" content="tcches, tcchess, tc ches, tc chess, satranç, online satranç, çevrimiçi satranç, satranç bulmaca, botla satranç, lichess" />
+  <meta name="robots" content="index, follow" />
+  <meta property="og:title" content="tcches • Çevrimiçi, Botlu & Bulmacalı Satranç" />
+  <meta property="og:description" content="Arkadaşlarınla veya rakiplerle canlı satranç oyna, ELO rating kazan, 200 satranç bulmacası çöz." />
+  <meta property="og:type" content="website" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <!-- Mandatory Auth Gate (Giriş Yap / Kayıt Ol) -->
+  <div class="auth-gate" id="authGate">
+    <div class="auth-card">
+      <div class="auth-header">
+        <div class="auth-logo">
+          <div class="auth-logo-icon" id="authLogoIcon"></div>
+          <span>tc<span style="color: #bababa; font-weight: 400;">ches</span></span>
+        </div>
+        <div class="auth-subtitle">Oynamak, rating kazanmak ve 200 bulmacayı çözmek için giriş yap.</div>
+      </div>
+
+      <div class="auth-tabs">
+        <button type="button" class="auth-tab active" id="tabRegister">Kayıt Ol</button>
+        <button type="button" class="auth-tab" id="tabLogin">Giriş Yap</button>
+      </div>
+
+      <form class="auth-form" id="authForm">
+        <div class="field-group">
+          <label for="authUsername">Kullanıcı Adı (Rakibinin göreceği isim)</label>
+          <input type="text" id="authUsername" placeholder="Örn: BüyükUsta" minlength="2" maxlength="20" required autocomplete="username" />
+        </div>
+        <div class="field-group">
+          <label for="authPassword">Şifre</label>
+          <input type="password" id="authPassword" placeholder="En az 3 karakter" minlength="3" maxlength="40" required autocomplete="current-password" />
+        </div>
+        <div class="auth-error" id="authError"></div>
+        <button type="submit" class="btn btn-primary" id="authSubmitBtn">Kayıt Ol ve Oyuna Gir</button>
+      </form>
+    </div>
+
+    <div class="auth-footer-online">
+      <span class="online-dot" id="authOnlineDot"></span>
+      <span id="authOnlineText">1 çevrimiçi</span>
+    </div>
+  </div>
+
+  <!-- Main Single-Screen App Shell (Hidden until logged in) -->
+  <div class="app-shell hidden" id="appShell">
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="brand" id="brandHome" title="tcches">
+          <div class="brand-icon" id="brandIcon"></div>
+          <span>tc<span class="accent">ches</span></span>
+        </div>
+
+        <!-- Sol üstte canlı çevrimiçi kişi sayısı -->
+        <div class="online-badge" id="onlineBadge" title="Şu an sitede bulunan canlı kullanıcı sayısı">
+          <span class="online-dot" id="onlineDot"></span>
+          <span id="onlineCountText">1 çevrimiçi</span>
+          <span class="online-sub" id="gamesCountText">• 0 oyun</span>
+        </div>
+      </div>
+
+      <div class="topbar-right">
+        <div class="user-pill" id="userPill" title="Profil & ELO Puanın">
+          <span id="headerUsername">Oyuncu</span>
+          <span class="user-rating-chip" id="headerRating">1200</span>
+        </div>
+        <button class="icon-btn" id="leaderboardBtn" type="button" title="ELO Liderlik Tablosu">🏆 Sıralama</button>
+        <button class="icon-btn" id="historyBtn" type="button" title="Geçmiş Maçların">📼 Geçmiş</button>
+        <button class="icon-btn" id="themeToggleBtn" type="button" title="Tahta Rengini Değiştir">🎨 Tahta</button>
+        <button class="icon-btn" id="soundToggleBtn" type="button" title="Sesi Aç / Kapat">🔊 Ses</button>
+        <button class="icon-btn logout" id="logoutBtn" type="button" title="Çıkış Yap">Çıkış</button>
+      </div>
+    </header>
+
+    <main class="workspace">
+      <!-- Left Column: Play vs Puzzle Tabs -->
+      <aside class="left-col">
+        <div class="nav-tabs">
+          <button type="button" class="nav-tab active" id="navPlayTab">⚔️ Oyna</button>
+          <button type="button" class="nav-tab" id="navPuzzleTab">🧩 Bulmaca (200)</button>
+        </div>
+
+        <!-- PLAY PANEL -->
+        <div class="panel-view" id="playPanel">
+          <section class="card">
+            <div class="card-header">
+              <span>🌐 Çevrimiçi Oyna</span>
+              <span style="font-size: 0.72rem; color: #9be04e; font-weight: 600;" id="waitingBadge">0 bekliyor</span>
+            </div>
+            <div class="card-body">
+              <div class="section-label">Süre Kontrolü</div>
+              <div class="pill-grid" id="tcSelector">
+                <button type="button" class="pill-btn" data-tc="3+2">3+2 Yıldırım</button>
+                <button type="button" class="pill-btn" data-tc="5+0">5+0 Yıldırım</button>
+                <button type="button" class="pill-btn active" data-tc="10+0">10+0 Hızlı</button>
+                <button type="button" class="pill-btn" data-tc="unlimited">Süresiz</button>
+              </div>
+
+              <button type="button" class="btn btn-primary" id="playOnlineBtn">
+                ⚔️ Çevrimiçi Oyna
+              </button>
+
+              <div class="queue-box" id="queueBox">
+                <div class="queue-header">
+                  <div class="spinner"></div>
+                  <span>Rakip bekleniyor...</span>
+                </div>
+                <div class="queue-desc">
+                  Başka bir oyuncu <strong>Çevrimiçi Oyna</strong>'ya tıkladığında maç otomatik başlayacak.
+                </div>
+                <button type="button" class="btn btn-secondary" id="cancelQueueBtn" style="padding: 6px 8px; font-size: 0.78rem;">
+                  İptal Et
+                </button>
+              </div>
+
+              <div class="lobby-hint">
+                <span>Durum:</span>
+                <strong id="lobbyStatusText">Hazır</strong>
+              </div>
+
+              <!-- Arkadaşla Oyna (Oda Kodu / Davet Linki) -->
+              <div class="friend-box">
+                <div class="section-label" style="margin-bottom: 5px;">🔗 Arkadaşla Oyna</div>
+                <div class="friend-row">
+                  <button type="button" class="btn btn-secondary" id="createRoomBtn" style="padding: 6px 8px; font-size: 0.76rem; flex: 1;">Oda Kur</button>
+                  <input type="text" id="roomCodeInput" class="room-input" placeholder="Oda Kodu" maxlength="6" />
+                  <button type="button" class="btn btn-blue" id="joinRoomBtn" style="padding: 6px 9px; font-size: 0.76rem; width: auto;">Katıl</button>
+                </div>
+                <div class="room-created-box" id="roomCreatedBox">
+                  <div class="room-code-line">
+                    <span>Kod: <strong id="createdRoomCode">------</strong></span>
+                    <button type="button" id="copyRoomLinkBtn" class="mini-btn">📋 Linki Kopyala</button>
+                    <button type="button" id="cancelRoomBtn" class="mini-btn danger">✕</button>
+                  </div>
+                  <div class="room-wait-hint">Arkadaşın bu kodu girince veya linki açınca maç başlar.</div>
+                </div>
+                <div class="room-error-text" id="roomErrorText"></div>
+              </div>
+            </div>
+          </section>
+
+          <section class="card">
+            <div class="card-header">
+              <span>🤖 Botla Oyna</span>
+              <span style="font-size: 0.72rem; color: #e2b05a; font-weight: 600;">ELO Dereceli</span>
+            </div>
+            <div class="card-body">
+              <div class="section-label">Bot Seviyesi</div>
+              <div class="pill-grid cols-3" id="botLevelSelector">
+                <button type="button" class="pill-btn" data-level="1">Kolay<br/><small>800</small></button>
+                <button type="button" class="pill-btn active-gold" data-level="2">Orta<br/><small>1250</small></button>
+                <button type="button" class="pill-btn" data-level="3">Zor<br/><small>1650</small></button>
+              </div>
+
+              <div class="section-label">Tarafın</div>
+              <div class="pill-grid cols-3" id="botColorSelector">
+                <button type="button" class="pill-btn active-gold" data-color="w">♔ Beyaz</button>
+                <button type="button" class="pill-btn" data-color="r">🎲 Rastgele</button>
+                <button type="button" class="pill-btn" data-color="b">♚ Siyah</button>
+              </div>
+
+              <button type="button" class="btn btn-gold" id="playBotBtn">
+                🤖 Botla Oyna
+              </button>
+            </div>
+          </section>
+        </div>
+
+        <!-- PUZZLE PANEL (200 Chapters: Kolay / Orta / Zor) -->
+        <div class="panel-view hidden" id="puzzlePanel">
+          <section class="card puzzle-card">
+            <div class="card-header">
+              <span>🧩 Satranç Bulmacaları</span>
+              <span style="font-size: 0.74rem; color: #9be04e;" id="puzzleProgressText">0 / 200</span>
+            </div>
+            <div class="card-body">
+              <div class="puzzle-progress-bar">
+                <div class="puzzle-progress-fill" id="puzzleProgressFill"></div>
+              </div>
+
+              <div class="pill-grid cols-3" id="puzzleDiffSelector" style="margin-bottom: 2px;">
+                <button type="button" class="pill-btn active-blue" data-diff="easy">Kolay (70)</button>
+                <button type="button" class="pill-btn" data-diff="medium">Orta (70)</button>
+                <button type="button" class="pill-btn" data-diff="hard">Zor (60)</button>
+              </div>
+
+              <div class="puzzle-grid" id="puzzleGrid"></div>
+
+              <div class="puzzle-info-box">
+                <div class="puzzle-info-title" id="puzzleTitle">Bölüm #1 • Arka Sıra Matı</div>
+                <div class="puzzle-info-hint" id="puzzleHint">Doğru mat hamlesini bul!</div>
+                <div class="puzzle-actions">
+                  <button type="button" id="puzzleHintBtn">💡 İpucu</button>
+                  <button type="button" id="puzzleRetryBtn">↻ Tekrar</button>
+                  <button type="button" id="puzzleNextBtn" class="next-btn">Sonraki ▶</button>
+                </div>
+              </div>
+            </div>
+          </section>
+        </div>
+      </aside>
+
+      <!-- Center Column: Single-Screen Chess Board -->
+      <section class="board-column">
+        <div class="status-banner" id="statusBanner">
+          <span id="statusText">Hoş geldin! Çevrimiçi oyna, botla kapış veya bulmaca çöz.</span>
+          <span class="mode-tag" id="modeTag">SERBEST TAHTA</span>
+        </div>
+
+        <div class="board-wrap" id="boardWrap">
+          <div class="board" id="board"></div>
+
+          <div class="promo-overlay" id="promoOverlay">
+            <div class="promo-box">
+              <div class="promo-title">Terfi Taşını Seç</div>
+              <div class="promo-choices" id="promoChoices"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Right Column: Players, Rating, Clocks, Moves & Controls -->
+      <aside class="sidebar-right">
+        <div class="player-card" id="topPlayerCard">
+          <div class="player-meta">
+            <div class="player-name">
+              <span class="color-swatch black" id="topSwatch"></span>
+              <span id="topPlayerName">Siyah</span>
+              <span class="player-rating" id="topPlayerRating"></span>
+              <span class="rating-delta" id="topRatingDelta" style="display:none;"></span>
+            </div>
+            <div class="captured-row" id="topCaptured"></div>
+          </div>
+          <div class="clock" id="topClock">∞</div>
+        </div>
+
+        <div class="card moves-card">
+          <div class="card-header" style="padding: 6px 10px;">
+            <div class="side-tabs">
+              <button type="button" class="side-tab active" id="tabMovesBtn">📜 Hamleler</button>
+              <button type="button" class="side-tab" id="tabChatBtn">💬 Sohbet <span class="unread-dot" id="chatUnreadDot"></span></button>
+            </div>
+            <span style="font-size: 0.72rem; color: var(--text-muted);" id="turnIndicator">Sıra: Beyaz</span>
+          </div>
+
+          <div class="moves-pane" id="movesPane">
+            <div class="moves-list" id="movesList">
+              <div class="moves-empty">Henüz hamle yapılmadı.<br />Taşları sürükleyerek veya tıklayarak oynayabilirsin.</div>
+            </div>
+
+            <div class="replay-bar">
+              <button type="button" id="replayFirstBtn" title="Başlangıç">⏮</button>
+              <button type="button" id="replayPrevBtn" title="Önceki Hamle">◀</button>
+              <button type="button" id="replayNextBtn" title="Sonraki Hamle">▶</button>
+              <button type="button" id="replayLastBtn" title="Son Hamle (Canlı)">⏭</button>
+            </div>
+          </div>
+
+          <div class="chat-pane hidden" id="chatPane">
+            <div class="chat-messages" id="chatMessages">
+              <div class="chat-empty">Çevrimiçi maçlarda rakibinle buradan sohbet edebilirsin.</div>
+            </div>
+            <form class="chat-form" id="chatForm">
+              <input type="text" id="chatInput" placeholder="Mesaj yaz..." maxlength="180" autocomplete="off" />
+              <button type="submit" id="chatSendBtn">Gönder</button>
+            </form>
+          </div>
+
+          <div class="draw-offer-bar" id="drawOfferBar">
+            <span>Rakip beraberlik teklif etti.</span>
+            <div class="draw-offer-actions">
+              <button type="button" id="acceptDrawBtn" style="background: #629924; color: #fff;">Kabul</button>
+              <button type="button" id="declineDrawBtn" style="background: #444; color: #fff;">Reddet</button>
+            </div>
+          </div>
+
+          <div class="action-bar">
+            <button type="button" class="action-btn" id="flipBoardBtn" title="Tahtayı Çevir">🔄 Çevir</button>
+            <button type="button" class="action-btn" id="drawBtn" title="Beraberlik Teklif Et" disabled>½ Beraberlik</button>
+            <button type="button" class="action-btn danger" id="resignBtn" title="Oyundan Çekil" disabled>🏳️ Terk Et</button>
+          </div>
+        </div>
+
+        <div class="player-card" id="bottomPlayerCard">
+          <div class="player-meta">
+            <div class="player-name">
+              <span class="color-swatch white" id="bottomSwatch"></span>
+              <span id="bottomPlayerName">Beyaz</span>
+              <span class="player-rating" id="bottomPlayerRating"></span>
+              <span class="rating-delta" id="bottomRatingDelta" style="display:none;"></span>
+            </div>
+            <div class="captured-row" id="bottomCaptured"></div>
+          </div>
+          <div class="clock" id="bottomClock">∞</div>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <!-- Leaderboard Modal -->
+  <div class="modal-overlay hidden" id="leaderboardModal">
+    <div class="modal-card">
+      <div class="modal-header">
+        <span>🏆 ELO Liderlik Tablosu</span>
+        <button type="button" class="modal-close" id="closeLeaderboardBtn">✕</button>
+      </div>
+      <div class="modal-body" id="leaderboardBody">
+        <div class="modal-empty">Yükleniyor...</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Match History Modal -->
+  <div class="modal-overlay hidden" id="historyModal">
+    <div class="modal-card">
+      <div class="modal-header">
+        <span>📼 Maç Geçmişin</span>
+        <button type="button" class="modal-close" id="closeHistoryBtn">✕</button>
+      </div>
+      <div class="modal-body" id="historyBody">
+        <div class="modal-empty">Yükleniyor...</div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
