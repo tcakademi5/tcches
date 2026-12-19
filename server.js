@@ -12,6 +12,7 @@ const wss = new WebSocketServer({ server });
 
 const PORT = process.env.PORT || 3000;
 const USERS_FILE = path.join(__dirname, 'users.json');
+const TOURNAMENTS_FILE = path.join(__dirname, 'tournaments.json');
 
 app.use((req, res, next) => {
   res.setHeader('Access-Control-Allow-Origin', '*');
@@ -171,6 +172,7 @@ app.get('/api/me', (req, res) => {
   res.json({ user: publicUser(u) });
 });
 
+
 app.get('/api/leaderboard', (req, res) => {
   const list = Object.values(users)
     .map((u) => ({
@@ -241,6 +243,249 @@ app.post('/api/puzzle-solved', (req, res) => {
     }
   }
   res.json({ user: publicUser(u) });
+});
+
+// --- Lichess-style Tournament System ---
+let tournaments = []; // array of tournament objects
+
+function loadTournaments() {
+  try {
+    if (fs.existsSync(TOURNAMENTS_FILE)) {
+      tournaments = JSON.parse(fs.readFileSync(TOURNAMENTS_FILE, 'utf8'));
+    }
+  } catch {
+    tournaments = [];
+  }
+}
+
+function saveTournaments() {
+  try {
+    fs.writeFileSync(TOURNAMENTS_FILE, JSON.stringify(tournaments, null, 2), 'utf8');
+  } catch (err) {
+    console.error('Failed to save tournaments.json:', err.message);
+  }
+}
+
+loadTournaments();
+
+function broadcastTournamentsUpdate() {
+  const raw = JSON.stringify({ type: 'tournaments_updated' });
+  for (const ws of clients.keys()) {
+    if (ws.readyState === 1) ws.send(raw);
+  }
+}
+
+function getSortedStandings(t) {
+  return [...(t.players || [])].sort(
+    (a, b) => (b.points || 0) - (a.points || 0) || (b.wins || 0) - (a.wins || 0) || (b.rating || 1200) - (a.rating || 1200)
+  );
+}
+
+function pairTournamentRound(t) {
+  if (t.status !== 'active') return;
+  const standings = getSortedStandings(t);
+  const onlineByKey = new Map();
+  for (const [ws, info] of clients.entries()) {
+    if (ws.readyState === 1 && info.userKey) {
+      onlineByKey.set(info.userKey, ws);
+    }
+  }
+
+  // Pair adjacent players by Swiss points who are online
+  const available = standings.filter((p) => onlineByKey.has(p.key));
+  const used = new Set();
+  let pairedAny = false;
+
+  for (let i = 0; i < available.length; i++) {
+    const pA = available[i];
+    if (used.has(pA.key)) continue;
+    let pB = null;
+    for (let j = i + 1; j < available.length; j++) {
+      if (!used.has(available[j].key)) {
+        pB = available[j];
+        break;
+      }
+    }
+    if (!pB) {
+      // Bye point if odd number of players
+      pA.points = (pA.points || 0) + 1;
+      pA.played = (pA.played || 0) + 1;
+      continue;
+    }
+    used.add(pA.key);
+    used.add(pB.key);
+    pairedAny = true;
+    const wsA = onlineByKey.get(pA.key);
+    const wsB = onlineByKey.get(pB.key);
+    removeFromQueue(wsA);
+    removeFromQueue(wsB);
+    startOnlineGame(
+      { ws: wsA, timeControl: t.timeControl },
+      { ws: wsB, timeControl: t.timeControl },
+      { tournamentId: t.id, tournamentName: t.name, round: t.currentRound }
+    );
+  }
+
+  if (!pairedAny) {
+    // If fewer than 2 enrolled players are online right now, finish cleanly
+    t.status = 'finished';
+    const top = getSortedStandings(t)[0];
+    t.champion = top ? top.username : null;
+  }
+  saveTournaments();
+  broadcastTournamentsUpdate();
+}
+
+function handleTournamentGameFinished(game) {
+  if (!game.tournamentId) return;
+  const t = tournaments.find((x) => x.id === game.tournamentId);
+  if (!t || t.status !== 'active') return;
+
+  const wP = t.players.find((p) => p.key === game.whiteUserKey);
+  const bP = t.players.find((p) => p.key === game.blackUserKey);
+
+  if (wP) {
+    wP.played = (wP.played || 0) + 1;
+    if (game.winner === 'w') { wP.points = (wP.points || 0) + 2; wP.wins = (wP.wins || 0) + 1; wP.streak = (wP.streak || 0) + 1; }
+    else if (game.winner === 'draw') { wP.points = (wP.points || 0) + 1; wP.draws = (wP.draws || 0) + 1; wP.streak = 0; }
+    else { wP.losses = (wP.losses || 0) + 1; wP.streak = 0; }
+    wP.rating = game.whiteRating;
+  }
+  if (bP) {
+    bP.played = (bP.played || 0) + 1;
+    if (game.winner === 'b') { bP.points = (bP.points || 0) + 2; bP.wins = (bP.wins || 0) + 1; bP.streak = (bP.streak || 0) + 1; }
+    else if (game.winner === 'draw') { bP.points = (bP.points || 0) + 1; bP.draws = (bP.draws || 0) + 1; bP.streak = 0; }
+    else { bP.losses = (bP.losses || 0) + 1; bP.streak = 0; }
+    bP.rating = game.blackRating;
+  }
+
+  // Check if all active games in this tournament round are finished
+  const stillRunning = Array.from(games.values()).some((g) => g.tournamentId === t.id && !g.over);
+  if (!stillRunning) {
+    if (t.currentRound < t.rounds) {
+      t.currentRound++;
+      saveTournaments();
+      setTimeout(() => pairTournamentRound(t), 2500);
+    } else {
+      t.status = 'finished';
+      const top = getSortedStandings(t)[0];
+      t.champion = top ? top.username : null;
+      saveTournaments();
+    }
+  } else {
+    saveTournaments();
+  }
+  broadcastTournamentsUpdate();
+}
+
+// Auto-start scheduled tournaments when startTime arrives
+setInterval(() => {
+  const now = Date.now();
+  for (const t of tournaments) {
+    if (t.status === 'upcoming' && t.startAt && now >= t.startAt && t.players.length >= 2) {
+      t.status = 'active';
+      t.currentRound = 1;
+      pairTournamentRound(t);
+    }
+  }
+}, 5000);
+
+app.get('/api/tournaments', (req, res) => {
+  const order = { active: 0, upcoming: 1, finished: 2 };
+  const list = [...tournaments]
+    .sort((a, b) => (order[a.status] ?? 9) - (order[b.status] ?? 9) || (b.createdAt || 0) - (a.createdAt || 0))
+    .slice(0, 30)
+    .map((t) => ({ ...t, players: getSortedStandings(t) }));
+  res.json({ tournaments: list });
+});
+
+app.post('/api/tournaments', (req, res) => {
+  const u = getUserByToken(getAuthTokenFromReq(req));
+  if (!u) return res.status(401).json({ error: 'Turnuva oluşturmak için giriş yapmalısın.' });
+
+  const name = String(req.body.name || '').trim().slice(0, 40);
+  if (name.length < 3) return res.status(400).json({ error: 'Turnuva adı en az 3 karakter olmalı.' });
+
+  const format = req.body.format === 'arena' ? 'arena' : 'swiss';
+  const timeControl = TIME_CONTROLS[req.body.timeControl] ? req.body.timeControl : '5+0';
+  const rounds = Math.max(1, Math.min(9, Number(req.body.rounds) || 3));
+  const maxPlayers = Math.max(2, Math.min(32, Number(req.body.maxPlayers) || 8));
+  const rated = req.body.rated !== false;
+  const startAt = req.body.startAt ? Number(req.body.startAt) : Date.now() + 5 * 60 * 1000;
+
+  const t = {
+    id: `t_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+    name,
+    creator: u.username,
+    creatorKey: u.username.toLowerCase(),
+    format,
+    timeControl,
+    rounds,
+    currentRound: 0,
+    maxPlayers,
+    rated,
+    startAt,
+    createdAt: Date.now(),
+    status: 'upcoming', // 'upcoming' | 'active' | 'finished'
+    champion: null,
+    players: [
+      { key: u.username.toLowerCase(), username: u.username, rating: u.rating || 1200, points: 0, wins: 0, draws: 0, losses: 0, played: 0, streak: 0 },
+    ],
+  };
+
+  tournaments.unshift(t);
+  if (tournaments.length > 50) tournaments = tournaments.slice(0, 50);
+  saveTournaments();
+  broadcastTournamentsUpdate();
+  res.json({ tournament: t });
+});
+
+app.post('/api/tournaments/:id/join', (req, res) => {
+  const u = getUserByToken(getAuthTokenFromReq(req));
+  if (!u) return res.status(401).json({ error: 'Katılmak için giriş yapmalısın.' });
+
+  const t = tournaments.find((x) => x.id === req.params.id);
+  if (!t) return res.status(404).json({ error: 'Turnuva bulunamadı.' });
+  if (t.status === 'finished') return res.status(400).json({ error: 'Bu turnuva tamamlandı.' });
+
+  const key = u.username.toLowerCase();
+  if (!t.players.some((p) => p.key === key)) {
+    if (t.players.length >= t.maxPlayers) return res.status(400).json({ error: 'Turnuva kontenjanı dolu.' });
+    t.players.push({ key, username: u.username, rating: u.rating || 1200, points: 0, wins: 0, draws: 0, losses: 0, played: 0, streak: 0 });
+    saveTournaments();
+    broadcastTournamentsUpdate();
+  }
+  res.json({ tournament: { ...t, players: getSortedStandings(t) } });
+});
+
+app.post('/api/tournaments/:id/leave', (req, res) => {
+  const u = getUserByToken(getAuthTokenFromReq(req));
+  if (!u) return res.status(401).json({ error: 'Oturum geçersiz.' });
+
+  const t = tournaments.find((x) => x.id === req.params.id);
+  if (!t) return res.status(404).json({ error: 'Turnuva bulunamadı.' });
+  if (t.status !== 'upcoming') return res.status(400).json({ error: 'Başlamış turnuvadan ayrılınamaz.' });
+
+  const key = u.username.toLowerCase();
+  t.players = t.players.filter((p) => p.key !== key);
+  saveTournaments();
+  broadcastTournamentsUpdate();
+  res.json({ tournament: { ...t, players: getSortedStandings(t) } });
+});
+
+app.post('/api/tournaments/:id/start', (req, res) => {
+  const u = getUserByToken(getAuthTokenFromReq(req));
+  if (!u) return res.status(401).json({ error: 'Oturum geçersiz.' });
+
+  const t = tournaments.find((x) => x.id === req.params.id);
+  if (!t) return res.status(404).json({ error: 'Turnuva bulunamadı.' });
+  if (t.status !== 'upcoming') return res.status(400).json({ error: 'Turnuva zaten başladı veya bitti.' });
+  if (t.players.length < 2) return res.status(400).json({ error: 'Başlatmak için en az 2 oyuncu katılmalı!' });
+
+  t.status = 'active';
+  t.currentRound = 1;
+  pairTournamentRound(t);
+  res.json({ tournament: { ...t, players: getSortedStandings(t) } });
 });
 
 // --- WebSocket Matchmaking, Friend Rooms, Chat & Live Games ---
@@ -440,10 +685,11 @@ function finishGame(game, winner, reason) {
   broadcastGameState(game, 'game_over');
   if (wUser) send(game.whiteWs, { type: 'profile_update', user: publicUser(wUser) });
   if (bUser) send(game.blackWs, { type: 'profile_update', user: publicUser(bUser) });
+  handleTournamentGameFinished(game);
   broadcastStats();
 }
 
-function startOnlineGame(entryA, entryB) {
+function startOnlineGame(entryA, entryB, tournamentMeta = null) {
   const gameId = `g_${nextGameNum++}_${Date.now().toString(36)}`;
   const tcKey = entryA.timeControl && TIME_CONTROLS[entryA.timeControl] ? entryA.timeControl : '10+0';
   const tc = TIME_CONTROLS[tcKey];
@@ -492,6 +738,9 @@ function startOnlineGame(entryA, entryB) {
     reason: null,
     drawOfferBy: null,
     timer: null,
+    tournamentId: tournamentMeta ? tournamentMeta.tournamentId : null,
+    tournamentName: tournamentMeta ? tournamentMeta.tournamentName : null,
+    tournamentRound: tournamentMeta ? tournamentMeta.round : null,
   };
 
   if (game.timed) {
