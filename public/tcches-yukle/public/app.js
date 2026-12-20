@@ -537,6 +537,7 @@ function handleServerMessage(msg) {
       state.viewPly = null;
       sound.gameEnd();
       lobbyStatusTextEl.textContent = 'Maç bitti';
+      saveOnlineGameLocally();
       updateControls();
       renderAll();
       break;
@@ -791,21 +792,61 @@ function getLocalHistoryGames() {
   return u && Array.isArray(u.games) ? u.games : [];
 }
 
+function saveOnlineGameLocally() {
+  if (!state.user) return;
+  const moves = state.chess.history();
+  if (moves.length === 0) return;
+  const map = getLocalUsers();
+  const key = state.user.username.toLowerCase();
+  if (!map[key]) {
+    map[key] = { username: state.user.username, rating: state.user.rating || 1200, wins: 0, losses: 0, draws: 0, solvedPuzzles: [], games: [] };
+  }
+  if (!Array.isArray(map[key].games)) map[key].games = [];
+  const myDelta = state.myColor === 'w' ? state.whiteDelta : state.blackDelta;
+  map[key].games.unshift({
+    id: `onl_${Date.now().toString(36)}`,
+    date: new Date().toISOString(),
+    mode: 'online',
+    whiteName: state.whiteName,
+    blackName: state.blackName,
+    whiteRating: state.whiteRating || 1200,
+    blackRating: state.blackRating || 1200,
+    winner: state.winner || 'draw',
+    reason: state.reason || 'checkmate',
+    myColor: state.myColor,
+    ratingDelta: myDelta || 0,
+    moves,
+  });
+  if (map[key].games.length > 30) map[key].games = map[key].games.slice(0, 30);
+  saveLocalUsers(map);
+}
+
 async function openHistory() {
   historyModalEl.classList.remove('hidden');
   historyBodyEl.innerHTML = '<div class="modal-empty">Yükleniyor...</div>';
+  let serverGames = [];
   if (state.token && !state.offlineMode) {
     try {
       const res = await fetch(`${API_BASE}/api/history`, {
         headers: { Authorization: `Bearer ${state.token}` },
       });
-      if (!res.ok) throw new Error('HTTP ' + res.status);
-      const data = await res.json();
-      renderHistoryList(data.games || []);
-      return;
-    } catch { /* fall back to local history */ }
+      if (res.ok) {
+        const data = await res.json();
+        serverGames = data.games || [];
+      }
+    } catch { /* ignore */ }
   }
-  renderHistoryList(getLocalHistoryGames());
+  const localGames = getLocalHistoryGames();
+  // Merge server & local games without duplicates (by move count + names + approx timestamp)
+  const merged = [...serverGames];
+  for (const lg of localGames) {
+    const dup = merged.some(
+      (sg) => sg.whiteName === lg.whiteName && sg.blackName === lg.blackName && sg.moves.length === lg.moves.length && Math.abs(new Date(sg.date) - new Date(lg.date)) < 15000
+    );
+    if (!dup) merged.push(lg);
+  }
+  merged.sort((a, b) => new Date(b.date) - new Date(a.date));
+  renderHistoryList(merged);
 }
 
 function loadGameForReview(g, runAI = false) {
