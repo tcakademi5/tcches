@@ -447,10 +447,14 @@ html, body {
 .panel-view {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 7px;
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+}
+
+#playPanel > .card {
+  flex-shrink: 0;
 }
 
 .panel-view.hidden {
@@ -514,19 +518,19 @@ html, body {
 .btn-secondary:hover:not(:disabled) { background: #403c37; }
 
 .section-label {
-  font-size: 0.72rem;
+  font-size: 0.7rem;
   text-transform: uppercase;
   letter-spacing: 0.5px;
   color: var(--text-muted);
-  margin-bottom: 5px;
+  margin-bottom: 3px;
   font-weight: 700;
 }
 
 .pill-grid {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
-  gap: 5px;
-  margin-bottom: 9px;
+  gap: 4px;
+  margin-bottom: 6px;
 }
 
 .pill-grid.cols-3 {
@@ -1754,33 +1758,33 @@ html, body {
 .tc-grid-lichess {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  gap: 5px;
-  margin-bottom: 8px;
+  gap: 4px;
+  margin-bottom: 6px;
 }
 
 .tc-tile {
   background: #2c2925;
   border: 1px solid #44403a;
   border-radius: 6px;
-  padding: 7px 4px;
+  padding: 5px 3px;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 1px;
+  gap: 0px;
   cursor: pointer;
   color: #e6e3df;
   transition: all 0.14s ease;
 }
 
 .tc-tile strong {
-  font-size: 1rem;
+  font-size: 0.94rem;
   font-weight: 800;
   letter-spacing: -0.3px;
 }
 
 .tc-tile span {
-  font-size: 0.7rem;
+  font-size: 0.67rem;
   color: var(--text-muted);
   font-weight: 600;
 }
