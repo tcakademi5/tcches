@@ -362,13 +362,13 @@
 
   <!-- Tournament Modal -->
   <div class="modal-overlay hidden" id="tournamentModal">
-    <div class="modal-card modal-wide">
+    <div class="modal-card modal-xl">
       <div class="modal-header">
         <span>🏟️ TC Chess Turnuvalar</span>
         <button type="button" class="modal-close" id="closeTournamentBtn">✕</button>
       </div>
       <div class="modal-body">
-        <div class="tourn-tabs">
+        <div class="tourn-tabs" id="tournTopTabs">
           <button type="button" class="tourn-tab active" id="tournListTab">📋 Turnuvalar</button>
           <button type="button" class="tourn-tab" id="tournCreateTab">➕ Turnuva Oluştur</button>
         </div>
@@ -377,6 +377,9 @@
         <div id="tournListView">
           <div id="tournListBody" class="modal-empty">Yükleniyor...</div>
         </div>
+
+        <!-- 3-Column Tournament Arena/Swiss Detail View (Podium + Standings + Stats) -->
+        <div id="tournDetailView" class="hidden"></div>
 
         <!-- Create Tournament Form View -->
         <form id="tournCreateForm" class="tourn-form hidden">

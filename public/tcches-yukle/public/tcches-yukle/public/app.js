@@ -88,6 +88,7 @@ const closeTournamentBtn = document.getElementById('closeTournamentBtn');
 const tournListTab = document.getElementById('tournListTab');
 const tournCreateTab = document.getElementById('tournCreateTab');
 const tournListView = document.getElementById('tournListView');
+const tournDetailView = document.getElementById('tournDetailView');
 const tournListBody = document.getElementById('tournListBody');
 const tournCreateForm = document.getElementById('tournCreateForm');
 const tournNameInput = document.getElementById('tournNameInput');
@@ -1080,15 +1081,266 @@ closeAnalysisBtn.addEventListener('click', () => {
   renderAll();
 });
 
-// --- Tournaments Modal ---
+// --- Tournaments Modal (List + 3-Column Trophy Podium Detail View) ---
+let activeDetailTournId = null;
+let detailPage = 0;
+
+function makeTrophySvg(fillMain, fillBase, strokeCol) {
+  return `<svg viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg">
+    <path d="M18 10h28v14c0 9-6 16-14 16s-14-7-14-16V10z" fill="${fillMain}" stroke="${strokeCol}" stroke-width="2.5"/>
+    <path d="M18 14H9c0 9 4 14 10 15M46 14h9c0 9-4 14-10 15" fill="none" stroke="${fillMain}" stroke-width="3.5" stroke-linecap="round"/>
+    <rect x="28" y="40" width="8" height="9" fill="${fillMain}"/>
+    <rect x="20" y="49" width="24" height="6" rx="2" fill="${fillBase}"/>
+    <rect x="16" y="55" width="32" height="5" rx="2" fill="#2b2620"/>
+  </svg>`;
+}
+
 function switchTournTab(tab, focusTournId = null) {
   const isList = tab === 'list';
+  activeDetailTournId = null;
+  tournDetailView.classList.add('hidden');
   tournListTab.classList.toggle('active', isList);
   tournCreateTab.classList.toggle('active', !isList);
   tournListView.classList.toggle('hidden', !isList);
   tournCreateForm.classList.toggle('hidden', isList);
   tournErrorEl.classList.remove('visible');
   if (isList) loadTournamentsList(focusTournId);
+}
+
+function openTournamentDetail(t, highlightRank = null) {
+  activeDetailTournId = t.id;
+  tournListView.classList.add('hidden');
+  tournCreateForm.classList.add('hidden');
+  tournDetailView.classList.remove('hidden');
+
+  const players = t.players || [];
+  const pageSize = 10;
+  const totalPages = Math.max(1, Math.ceil(players.length / pageSize));
+  if (highlightRank) {
+    detailPage = Math.max(0, Math.min(totalPages - 1, Math.floor((highlightRank - 1) / pageSize)));
+  } else {
+    detailPage = Math.max(0, Math.min(totalPages - 1, detailPage));
+  }
+
+  const myKey = state.user ? state.user.username.toLowerCase() : null;
+  const joinedPlayer = myKey ? players.find((p) => p.key === myKey) : null;
+  const joinedActive = !!(joinedPlayer && !joinedPlayer.withdrawn);
+  const isCreator = myKey && t.creatorKey === myKey;
+
+  // Stats
+  const avgRating = players.length > 0 ? Math.round(players.reduce((s, p) => s + (p.rating || 1200), 0) / players.length) : 1200;
+  const totalGames = t.totalGames || 0;
+  const wPct = totalGames > 0 ? Math.round(((t.whiteWins || 0) / totalGames) * 100) : 0;
+  const bPct = totalGames > 0 ? Math.round(((t.blackWins || 0) / totalGames) * 100) : 0;
+  const dPct = totalGames > 0 ? Math.round(((t.drawGames || 0) / totalGames) * 100) : 0;
+  const absentees = players.filter((p) => p.withdrawn || (p.missedRounds > 0 && p.played === 0)).length;
+  const absPct = players.length > 0 ? Math.round((absentees / players.length) * 100) : 0;
+
+  const p1 = players[0];
+  const p2 = players[1];
+  const p3 = players[2];
+
+  const renderPodiumSlot = (p, placeClass, svg) => {
+    if (!p) return `<div class="podium-slot ${placeClass}"><div class="podium-trophy" style="opacity:0.25;">${svg}</div><div class="podium-name">—</div></div>`;
+    return `<div class="podium-slot ${placeClass}">
+      <div class="podium-trophy">${svg}</div>
+      <div class="podium-name clickable-player" data-dprofile="${escapeHtml(p.username)}">${escapeHtml(p.username)}</div>
+      <div class="podium-metrics">
+        <div><span>Puanlar</span><strong>${p.points}</strong></div>
+        <div><span>Beraberlik Kırıcı</span><strong>${p.buchholz || 0}</strong></div>
+        <div><span>Performans</span><strong>${p.rating || 1200}</strong></div>
+      </div>
+    </div>`;
+  };
+
+  const startIdx = detailPage * pageSize;
+  const pagePlayers = players.slice(startIdx, startIdx + pageSize);
+  const rowsHtml = pagePlayers.length > 0
+    ? pagePlayers.map((p, i) => {
+        const rank = p.rank || startIdx + i + 1;
+        const isMe = myKey && p.key === myKey;
+        const scores = Array.isArray(p.results) && p.results.length > 0
+          ? p.results.map((r) => `<span class="${r === '1' ? 'rs-1' : r === '½' ? 'rs-h' : 'rs-0'}">${r}</span>`).join('')
+          : `<span style="color:var(--text-muted);font-weight:400;">${p.played || 0} maç</span>`;
+        const statusTag = p.withdrawn
+          ? '<span class="p-status-tag withdrawn">Ayrıldı</span>'
+          : p.missedRounds > 0 && p.played === 0
+          ? '<span class="p-status-tag noshow">Maça Girmedi</span>'
+          : '';
+        return `<div class="td-table-row${isMe ? ' me-row' : ''}${highlightRank === rank ? ' jump-highlight' : ''}" data-drank="${rank}">
+          <span style="color:var(--text-muted);font-weight:700;">${rank}</span>
+          <div>
+            <div><strong class="clickable-player" data-dprofile="${escapeHtml(p.username)}">${escapeHtml(p.username)}</strong>${statusTag}</div>
+            <div style="font-size:0.71rem;color:var(--text-muted);">${p.rating || 1200} • ${p.played || 0} maç</div>
+          </div>
+          <div class="td-round-scores">${scores}</div>
+          <strong style="text-align:right;font-family:var(--font-mono);color:#fff;">${p.points}</strong>
+          <span style="text-align:right;font-family:var(--font-mono);font-size:0.74rem;color:var(--text-muted);">${p.buchholz || 0}</span>
+        </div>`;
+      }).join('')
+    : '<div class="modal-empty">Henüz katılımcı yok.</div>';
+
+  const statusHeadline =
+    t.status === 'finished' ? 'Turnuva sona erdi'
+    : t.status === 'cancelled' ? 'Turnuva iptal edildi'
+    : t.status === 'active' ? `Tur ${t.currentRound} / ${t.rounds} oynanıyor`
+    : `Başlamasına: ${formatStartCountdown(t.startAt, t.status)}`;
+
+  const createdDate = new Date(t.createdAt || Date.now()).toLocaleDateString('tr-TR', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+
+  tournDetailView.innerHTML = `
+    <div style="margin-bottom:10px;display:flex;justify-content:space-between;align-items:center;">
+      <button type="button" class="mini-btn" id="tdBackBtn">← Tüm Turnuvalara Dön</button>
+      <div style="display:flex;gap:6px;" id="tdTopActions"></div>
+    </div>
+    <div class="tourn-detail-grid">
+      <!-- Left Info Card -->
+      <div class="td-panel">
+        <div class="td-info-head">
+          <div class="td-flame">🔥</div>
+          <div class="td-info-lines">
+            <div><strong>${t.timeControl === 'unlimited' ? 'Süresiz' : t.timeControl}</strong> • ${t.rated ? 'Puanlı' : 'Puansız'}</div>
+            <div>${t.currentRound || 0}/${t.rounds} tur • <span class="link-blue">${t.format === 'arena' ? 'Arena Sistemi' : 'İsviçre Sistemi'}</span></div>
+            <div style="color:var(--text-muted);">Sınırsız katılımcı</div>
+          </div>
+        </div>
+        <div class="td-info-lines" style="border-top:1px solid #2e2b27;padding-top:9px;">
+          <div><strong>${escapeHtml(t.creator)}</strong> oluşturdu</div>
+          <div style="color:var(--text-muted);font-size:0.74rem;">${createdDate}</div>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:6px;" id="tdSideBtns"></div>
+      </div>
+
+      <!-- Center Podium & Standings -->
+      <div class="td-panel" style="padding:12px 14px;">
+        <div class="td-center-title">🏆 ${escapeHtml(t.name)}</div>
+        <div class="podium-wrap">
+          ${renderPodiumSlot(p2, 'second', makeTrophySvg('#d8d2c5', '#8b5e3c', '#a8a196'))}
+          ${renderPodiumSlot(p1, 'first', makeTrophySvg('#f3c14b', '#9c6b1e', '#d19a24'))}
+          ${renderPodiumSlot(p3, 'third', makeTrophySvg('#e07342', '#7a3b20', '#b5542b'))}
+        </div>
+
+        <div class="td-pager-bar">
+          <div style="display:flex;gap:5px;align-items:center;flex:1;min-width:170px;">
+            <input type="text" id="tdSearchInput" class="tourn-search-input" placeholder="Sıra no (298) veya isim..." />
+            <button type="button" class="mini-btn" id="tdSearchGo">🔍</button>
+            ${joinedPlayer ? '<button type="button" class="mini-btn" id="tdFindMe" style="background:#2d4a1e;border-color:#629924;color:#d6ffaa;">📍 Beni Bul</button>' : ''}
+          </div>
+          <div class="td-pager-btns">
+            <button type="button" id="tdPgFirst" ${detailPage === 0 ? 'disabled' : ''}>⏮</button>
+            <button type="button" id="tdPgPrev" ${detailPage === 0 ? 'disabled' : ''}>◀</button>
+            <span class="td-pager-count">${players.length === 0 ? '0 / 0' : `${startIdx + 1}-${Math.min(startIdx + pageSize, players.length)} / ${players.length}`}</span>
+            <button type="button" id="tdPgNext" ${detailPage >= totalPages - 1 ? 'disabled' : ''}>▶</button>
+            <button type="button" id="tdPgLast" ${detailPage >= totalPages - 1 ? 'disabled' : ''}>⏭</button>
+          </div>
+          <div class="tourn-search-msg" id="tdSearchMsg"></div>
+        </div>
+
+        <div>${rowsHtml}</div>
+      </div>
+
+      <!-- Right Statistics Card -->
+      <div class="td-panel">
+        <div class="td-stats-title">${statusHeadline}</div>
+        <div class="td-stat-row"><span>Katılımcılar</span><strong>${players.length}</strong></div>
+        <div class="td-stat-row"><span>Ortalama derece</span><strong>${avgRating}</strong></div>
+        <div class="td-stat-row"><span>Oynanmış oyunlar</span><strong>${totalGames}</strong></div>
+        <div class="td-stat-row"><span>Beyaz zaferleri</span><strong>${wPct}%</strong></div>
+        <div class="td-stat-row"><span>Siyah zaferleri</span><strong>${bPct}%</strong></div>
+        <div class="td-stat-row"><span>Berabere oranı</span><strong>${dPct}%</strong></div>
+        <div class="td-stat-row"><span>Devamsızlıklar</span><strong>${absPct}%</strong></div>
+      </div>
+    </div>`;
+
+  // Wire buttons inside detail view
+  document.getElementById('tdBackBtn').addEventListener('click', () => switchTournTab('list'));
+  tournDetailView.querySelectorAll('[data-dprofile]').forEach((el) => {
+    el.addEventListener('click', () => {
+      tournamentModalEl.classList.add('hidden');
+      openProfileModalAndLoad(el.dataset.dprofile);
+    });
+  });
+
+  const sideBtns = document.getElementById('tdSideBtns');
+  if (t.status !== 'finished' && t.status !== 'cancelled') {
+    if (!joinedActive) {
+      const jb = document.createElement('button');
+      jb.type = 'button'; jb.className = 'btn btn-primary'; jb.style.padding = '8px'; jb.style.fontSize = '0.82rem';
+      jb.textContent = joinedPlayer ? '🔄 Tekrar Katıl' : '✅ Turnuvaya Katıl';
+      jb.addEventListener('click', async () => { await tournamentAction(t.id, 'join'); refreshDetailTournament(t.id); });
+      sideBtns.appendChild(jb);
+    } else {
+      const lb = document.createElement('button');
+      lb.type = 'button'; lb.className = 'btn btn-secondary'; lb.style.padding = '8px'; lb.style.fontSize = '0.82rem';
+      lb.textContent = t.status === 'active' ? 'Turnuvadan Çekil' : 'Ayrıl';
+      lb.addEventListener('click', async () => { await tournamentAction(t.id, 'leave'); refreshDetailTournament(t.id); });
+      sideBtns.appendChild(lb);
+    }
+    if (t.status === 'upcoming' && isCreator) {
+      const sb = document.createElement('button');
+      sb.type = 'button'; sb.className = 'btn btn-gold'; sb.style.padding = '8px'; sb.style.fontSize = '0.82rem';
+      sb.textContent = '▶ Şimdi Başlat';
+      sb.disabled = players.length < 2;
+      sb.addEventListener('click', () => tournamentAction(t.id, 'start'));
+      sideBtns.appendChild(sb);
+    }
+  }
+  const sh = document.createElement('button');
+  sh.type = 'button'; sh.className = 'btn btn-blue'; sh.style.padding = '8px'; sh.style.fontSize = '0.82rem';
+  sh.textContent = '📤 Turnuvayı Paylaş';
+  sh.addEventListener('click', () => {
+    const base = location.protocol === 'file:' ? 'https://tcches.onrender.com' : location.origin;
+    const url = `${base}/?turnuva=${encodeURIComponent(t.id)}`;
+    if (navigator.share) navigator.share({ title: `TC Chess: ${t.name}`, url }).catch(() => {});
+    navigator.clipboard?.writeText(url).catch(() => {});
+    sh.textContent = '✓ Link Kopyalandı!';
+    setTimeout(() => (sh.textContent = '📤 Turnuvayı Paylaş'), 1800);
+  });
+  sideBtns.appendChild(sh);
+
+  // Pagination & Search & Find Me
+  document.getElementById('tdPgFirst').addEventListener('click', () => { detailPage = 0; openTournamentDetail(t); });
+  document.getElementById('tdPgPrev').addEventListener('click', () => { detailPage = Math.max(0, detailPage - 1); openTournamentDetail(t); });
+  document.getElementById('tdPgNext').addEventListener('click', () => { detailPage = Math.min(totalPages - 1, detailPage + 1); openTournamentDetail(t); });
+  document.getElementById('tdPgLast').addEventListener('click', () => { detailPage = totalPages - 1; openTournamentDetail(t); });
+
+  const sInp = document.getElementById('tdSearchInput');
+  const sMsg = document.getElementById('tdSearchMsg');
+  const doJump = () => {
+    const q = sInp.value.trim();
+    sMsg.textContent = '';
+    if (!q) return;
+    if (/^\d+$/.test(q)) {
+      const rNum = Number(q);
+      if (rNum >= 1 && rNum <= players.length) openTournamentDetail(t, rNum);
+      else sMsg.textContent = `Toplam ${players.length} katılımcı var — #${rNum} bulunamadı.`;
+    } else {
+      const idx = players.findIndex((p) => p.username.toLowerCase().includes(q.toLowerCase()));
+      if (idx !== -1) openTournamentDetail(t, idx + 1);
+      else sMsg.textContent = `"${q}" adlı oyuncu bulunamadı.`;
+    }
+  };
+  document.getElementById('tdSearchGo').addEventListener('click', doJump);
+  sInp.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); doJump(); } });
+
+  const fmBtn = document.getElementById('tdFindMe');
+  if (fmBtn && myKey) {
+    fmBtn.addEventListener('click', () => {
+      const idx = players.findIndex((p) => p.key === myKey);
+      if (idx !== -1) openTournamentDetail(t, idx + 1);
+    });
+  }
+}
+
+async function refreshDetailTournament(id) {
+  try {
+    const res = await fetch(`${API_BASE}/api/tournaments`);
+    if (!res.ok) return;
+    const data = await res.json();
+    const found = (data.tournaments || []).find((x) => x.id === id);
+    if (found) openTournamentDetail(found);
+    else switchTournTab('list');
+  } catch { /* ignore */ }
 }
 
 tournListTab.addEventListener('click', () => switchTournTab('list'));
@@ -1271,6 +1523,15 @@ async function loadTournamentsList(focusTournId = null) {
           sBtn.addEventListener('click', () => tournamentAction(t.id, 'start'));
           actBox.appendChild(sBtn);
         }
+        // Open 3-Column Trophy Podium Detail View
+        const openBtn = document.createElement('button');
+        openBtn.type = 'button';
+        openBtn.className = 'mini-btn';
+        openBtn.style.cssText = 'background:#3a352e;border-color:#685f52;color:#fff;padding:5px 10px;';
+        openBtn.textContent = '🏆 Podyum & İstatistik';
+        openBtn.addEventListener('click', () => { detailPage = 0; openTournamentDetail(t); });
+        actBox.appendChild(openBtn);
+
         // Share Tournament Invite Link Button
         const shareBtn = document.createElement('button');
         shareBtn.type = 'button';
@@ -1288,11 +1549,20 @@ async function loadTournamentsList(focusTournId = null) {
           setTimeout(() => (shareBtn.textContent = '📤 Paylaş'), 1800);
         });
         actBox.appendChild(shareBtn);
-      } else if (t.champion) {
-        const champ = document.createElement('span');
-        champ.style.cssText = 'font-size:0.8rem;color:#f3c169;font-weight:700;';
-        champ.textContent = `🏆 Şampiyon: ${t.champion}`;
-        actBox.appendChild(champ);
+      } else {
+        const openBtn = document.createElement('button');
+        openBtn.type = 'button';
+        openBtn.className = 'mini-btn';
+        openBtn.style.cssText = 'background:#3a352e;border-color:#685f52;color:#fff;padding:5px 10px;';
+        openBtn.textContent = '🏆 Podyum & İstatistik';
+        openBtn.addEventListener('click', () => { detailPage = 0; openTournamentDetail(t); });
+        actBox.appendChild(openBtn);
+        if (t.champion) {
+          const champ = document.createElement('span');
+          champ.style.cssText = 'font-size:0.8rem;color:#f3c169;font-weight:700;';
+          champ.textContent = `🏆 Şampiyon: ${t.champion}`;
+          actBox.appendChild(champ);
+        }
       }
 
       card.dataset.tournId = t.id;
@@ -1300,11 +1570,10 @@ async function loadTournamentsList(focusTournId = null) {
     }
     tournListBody.appendChild(wrap);
     if (focusTournId) {
-      const targetCard = wrap.querySelector(`[data-tourn-id="${CSS.escape(focusTournId)}"]`);
-      if (targetCard) {
-        targetCard.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        targetCard.style.borderColor = '#3893e8';
-        targetCard.style.boxShadow = '0 0 0 2px rgba(56,147,232,0.5)';
+      const targetT = list.find((x) => x.id === focusTournId);
+      if (targetT) {
+        detailPage = 0;
+        openTournamentDetail(targetT);
       }
     }
   } catch {
