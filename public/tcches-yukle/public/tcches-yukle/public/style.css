@@ -595,6 +595,94 @@ html, body {
   line-height: 1.35;
 }
 
+/* Waiting Queue Mini Multiplication Quiz */
+.math-wait-box {
+  background: rgba(18, 17, 15, 0.78);
+  border: 1px solid rgba(191, 129, 29, 0.45);
+  border-radius: 6px;
+  padding: 7px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.math-wait-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.71rem;
+  gap: 6px;
+}
+
+.math-wait-title {
+  font-weight: 700;
+  color: #f3c169;
+}
+
+.math-wait-score {
+  color: #a8a49e;
+  font-family: var(--font-mono);
+  font-size: 0.69rem;
+}
+
+.math-wait-q {
+  text-align: center;
+  font-family: var(--font-mono);
+  font-size: 1.05rem;
+  font-weight: 800;
+  color: #fff;
+  letter-spacing: 0.5px;
+  padding: 2px 0;
+}
+
+.math-wait-form {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+}
+
+.math-wait-input {
+  flex: 1;
+  min-width: 0;
+  background: #141311;
+  border: 1px solid #45413b;
+  color: #fff;
+  border-radius: 5px;
+  padding: 5px 7px;
+  font-size: 0.82rem;
+  font-family: var(--font-mono);
+  font-weight: 700;
+  text-align: center;
+  outline: none;
+}
+
+.math-wait-input:focus {
+  border-color: #9be04e;
+}
+
+.math-wait-input::-webkit-inner-spin-button,
+.math-wait-input::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+.math-wait-btn {
+  width: auto !important;
+  padding: 5px 10px !important;
+  font-size: 0.75rem !important;
+  flex-shrink: 0;
+}
+
+.math-wait-feedback {
+  min-height: 15px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-align: center;
+}
+
+.math-wait-feedback.ok { color: #9be04e; }
+.math-wait-feedback.err { color: #ff7b7b; }
+
 .lobby-hint {
   margin-top: 8px;
   font-size: 0.76rem;

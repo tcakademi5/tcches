@@ -125,6 +125,21 @@
                 <div class="queue-desc">
                   Başka bir oyuncu <strong>Çevrimiçi Oyna</strong>'ya tıkladığında maç otomatik başlayacak.
                 </div>
+
+                <!-- Beklerken Çarpma Egzersizi (+1 / -1 ELO) -->
+                <div class="math-wait-box" id="mathWaitBox">
+                  <div class="math-wait-top">
+                    <span class="math-wait-title">🧮 Beklerken Çarpma</span>
+                    <span class="math-wait-score" id="mathWaitScore">+1 / -1 ELO</span>
+                  </div>
+                  <div class="math-wait-q" id="mathWaitQuestion">24 × 7 = ?</div>
+                  <form class="math-wait-form" id="mathWaitForm" autocomplete="off">
+                    <input type="number" id="mathWaitInput" class="math-wait-input" placeholder="Cevap" inputmode="numeric" />
+                    <button type="submit" class="btn btn-primary math-wait-btn">Tamam</button>
+                  </form>
+                  <div class="math-wait-feedback" id="mathWaitFeedback"></div>
+                </div>
+
                 <button type="button" class="btn btn-secondary" id="cancelQueueBtn" style="padding: 6px 8px; font-size: 0.78rem;">
                   İptal Et
                 </button>

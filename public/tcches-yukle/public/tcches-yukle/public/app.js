@@ -46,6 +46,11 @@ const tcSelector = document.getElementById('tcSelector');
 const playOnlineBtn = document.getElementById('playOnlineBtn');
 const queueBox = document.getElementById('queueBox');
 const cancelQueueBtn = document.getElementById('cancelQueueBtn');
+const mathWaitScoreEl = document.getElementById('mathWaitScore');
+const mathWaitQuestionEl = document.getElementById('mathWaitQuestion');
+const mathWaitFormEl = document.getElementById('mathWaitForm');
+const mathWaitInputEl = document.getElementById('mathWaitInput');
+const mathWaitFeedbackEl = document.getElementById('mathWaitFeedback');
 
 const createRoomBtn = document.getElementById('createRoomBtn');
 const roomCodeInput = document.getElementById('roomCodeInput');
@@ -552,12 +557,14 @@ function handleServerMessage(msg) {
       queueBox.classList.add('visible');
       playOnlineBtn.disabled = true;
       lobbyStatusTextEl.textContent = `Sırada (${msg.timeControl})`;
-      setStatus('Rakip bekleniyor... Başka bir oyuncu "Çevrimiçi Oyna"ya tıkladığında maç başlayacak.', '');
+      setStatus('Rakip bekleniyor... Beklerken çarpma soruları çözerek ELO kazanabilirsin!', '');
+      startMathWaitQuiz();
       break;
 
     case 'queue_left':
       state.waitingInQueue = false;
       queueBox.classList.remove('visible');
+      if (mathWaitInputEl) mathWaitInputEl.blur();
       playOnlineBtn.disabled = false;
       lobbyStatusTextEl.textContent = 'Hazır';
       if (state.mode === 'sandbox') setStatus('Eşleşme iptal edildi.', '');
@@ -567,6 +574,7 @@ function handleServerMessage(msg) {
       state.activeRoomCode = msg.code;
       state.waitingInQueue = false;
       queueBox.classList.remove('visible');
+      if (mathWaitInputEl) mathWaitInputEl.blur();
       playOnlineBtn.disabled = false;
       roomErrorTextEl.textContent = '';
       createdRoomCodeEl.textContent = msg.code;
@@ -592,6 +600,7 @@ function handleServerMessage(msg) {
       state.waitingInQueue = false;
       state.activeRoomCode = null;
       queueBox.classList.remove('visible');
+      if (mathWaitInputEl) mathWaitInputEl.blur();
       roomCreatedBox.classList.remove('visible');
       roomErrorTextEl.textContent = '';
       playOnlineBtn.disabled = false;
@@ -2892,6 +2901,141 @@ soundToggleBtn.addEventListener('click', () => {
 setInterval(() => {
   if (state.mode === 'online' && state.onlineTimed && !state.over) renderClocks();
 }, 250);
+
+// --- Waiting Queue Multiplication Quiz (+1 / -1 ELO) ---
+const mathWait = {
+  a: 0,
+  b: 0,
+  answer: 0,
+  correct: 0,
+  wrong: 0,
+  net: 0,
+};
+
+function randInt(min, max) {
+  return Math.floor(Math.random() * (max - min + 1)) + min;
+}
+
+function nextMathWaitQuestion() {
+  const r = Math.random();
+  let a;
+  let b;
+  if (r < 0.45) {
+    // 2-digit x 1-digit (12..99 x 2..9)
+    a = randInt(12, 99);
+    b = randInt(2, 9);
+  } else if (r < 0.8) {
+    // 3-digit x 1-digit (101..499 x 2..9)
+    a = randInt(101, 499);
+    b = randInt(2, 9);
+  } else {
+    // Small 2-digit x 2-digit (11..25 x 11..19)
+    a = randInt(11, 25);
+    b = randInt(11, 19);
+  }
+  mathWait.a = a;
+  mathWait.b = b;
+  mathWait.answer = a * b;
+  if (mathWaitQuestionEl) mathWaitQuestionEl.textContent = `${a} × ${b} = ?`;
+  if (mathWaitInputEl) mathWaitInputEl.value = '';
+}
+
+function startMathWaitQuiz() {
+  mathWait.correct = 0;
+  mathWait.wrong = 0;
+  mathWait.net = 0;
+  if (mathWaitScoreEl) mathWaitScoreEl.textContent = '+1 / -1 ELO';
+  if (mathWaitFeedbackEl) {
+    mathWaitFeedbackEl.textContent = '';
+    mathWaitFeedbackEl.className = 'math-wait-feedback';
+  }
+  nextMathWaitQuestion();
+  setTimeout(() => {
+    if (mathWaitInputEl && state.waitingInQueue) mathWaitInputEl.focus();
+  }, 50);
+}
+
+async function applyWaitMathRatingDelta(delta) {
+  if (!state.user) return;
+  state.user.rating = Math.max(100, (state.user.rating || 1200) + delta);
+  updateUserHeader();
+  if (state.mode === 'sandbox') {
+    state.whiteRating = state.user.rating;
+    renderAll();
+  }
+  // Persist to localStorage backup
+  const localMap = getLocalUsers();
+  const key = state.user.username.toLowerCase();
+  if (localMap[key]) {
+    localMap[key].rating = state.user.rating;
+    saveLocalUsers(localMap);
+  }
+  // Persist to server
+  if (!state.offlineMode && state.token) {
+    try {
+      const res = await fetch(`${API_BASE}/api/rating-delta`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${state.token}`,
+        },
+        body: JSON.stringify({ delta }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (typeof data.rating === 'number' && state.user) {
+          state.user.rating = data.rating;
+          updateUserHeader();
+          if (localMap[key]) {
+            localMap[key].rating = data.rating;
+            saveLocalUsers(localMap);
+          }
+        }
+      }
+    } catch { /* ignore network hiccup */ }
+  }
+}
+
+if (mathWaitFormEl) {
+  mathWaitFormEl.addEventListener('submit', (e) => {
+    e.preventDefault();
+    if (!state.waitingInQueue || !mathWaitInputEl) return;
+    const raw = mathWaitInputEl.value.trim();
+    if (!raw) {
+      mathWaitInputEl.focus();
+      return;
+    }
+    const guess = Number(raw);
+    if (!Number.isFinite(guess)) return;
+
+    if (guess === mathWait.answer) {
+      mathWait.correct++;
+      mathWait.net++;
+      sound.move();
+      if (mathWaitFeedbackEl) {
+        mathWaitFeedbackEl.textContent = '✅ Doğru! (+1 ELO)';
+        mathWaitFeedbackEl.className = 'math-wait-feedback ok';
+      }
+      applyWaitMathRatingDelta(1);
+    } else {
+      mathWait.wrong++;
+      mathWait.net--;
+      sound.capture();
+      if (mathWaitFeedbackEl) {
+        mathWaitFeedbackEl.textContent = `❌ Yanlış! Doğru: ${mathWait.answer} (-1 ELO)`;
+        mathWaitFeedbackEl.className = 'math-wait-feedback err';
+      }
+      applyWaitMathRatingDelta(-1);
+    }
+
+    if (mathWaitScoreEl) {
+      const netStr = mathWait.net >= 0 ? `+${mathWait.net}` : `${mathWait.net}`;
+      mathWaitScoreEl.textContent = `✅${mathWait.correct} ❌${mathWait.wrong} (${netStr})`;
+    }
+    nextMathWaitQuestion();
+    mathWaitInputEl.focus();
+  });
+}
 
 // Boot
 connectWS();
