@@ -512,22 +512,30 @@ function handleTournamentGameFinished(game) {
   const wP = t.players.find((p) => p.key === game.whiteUserKey);
   const bP = t.players.find((p) => p.key === game.blackUserKey);
 
+  // Track tournament-wide game statistics
+  t.totalGames = (t.totalGames || 0) + 1;
+  if (game.winner === 'w') t.whiteWins = (t.whiteWins || 0) + 1;
+  else if (game.winner === 'b') t.blackWins = (t.blackWins || 0) + 1;
+  else t.drawGames = (t.drawGames || 0) + 1;
+
   if (wP) {
     wP.played = (wP.played || 0) + 1;
     if (!Array.isArray(wP.opponents)) wP.opponents = [];
+    if (!Array.isArray(wP.results)) wP.results = [];
     if (bP) wP.opponents.push(bP.key);
-    if (game.winner === 'w') { wP.points = (wP.points || 0) + 2; wP.wins = (wP.wins || 0) + 1; wP.streak = (wP.streak || 0) + 1; }
-    else if (game.winner === 'draw') { wP.points = (wP.points || 0) + 1; wP.draws = (wP.draws || 0) + 1; wP.streak = 0; }
-    else { wP.losses = (wP.losses || 0) + 1; wP.streak = 0; }
+    if (game.winner === 'w') { wP.points = (wP.points || 0) + 2; wP.wins = (wP.wins || 0) + 1; wP.streak = (wP.streak || 0) + 1; wP.results.push('1'); }
+    else if (game.winner === 'draw') { wP.points = (wP.points || 0) + 1; wP.draws = (wP.draws || 0) + 1; wP.streak = 0; wP.results.push('½'); }
+    else { wP.losses = (wP.losses || 0) + 1; wP.streak = 0; wP.results.push('0'); }
     wP.rating = game.whiteRating;
   }
   if (bP) {
     bP.played = (bP.played || 0) + 1;
     if (!Array.isArray(bP.opponents)) bP.opponents = [];
+    if (!Array.isArray(bP.results)) bP.results = [];
     if (wP) bP.opponents.push(wP.key);
-    if (game.winner === 'b') { bP.points = (bP.points || 0) + 2; bP.wins = (bP.wins || 0) + 1; bP.streak = (bP.streak || 0) + 1; }
-    else if (game.winner === 'draw') { bP.points = (bP.points || 0) + 1; bP.draws = (bP.draws || 0) + 1; bP.streak = 0; }
-    else { bP.losses = (bP.losses || 0) + 1; bP.streak = 0; }
+    if (game.winner === 'b') { bP.points = (bP.points || 0) + 2; bP.wins = (bP.wins || 0) + 1; bP.streak = (bP.streak || 0) + 1; bP.results.push('1'); }
+    else if (game.winner === 'draw') { bP.points = (bP.points || 0) + 1; bP.draws = (bP.draws || 0) + 1; bP.streak = 0; bP.results.push('½'); }
+    else { bP.losses = (bP.losses || 0) + 1; bP.streak = 0; bP.results.push('0'); }
     bP.rating = game.blackRating;
   }
 
