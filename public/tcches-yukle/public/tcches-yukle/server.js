@@ -332,7 +332,7 @@ app.post('/api/puzzle-solved', (req, res) => {
   res.json({ user: publicUser(u) });
 });
 
-// --- Lichess-style Tournament System ---
+// --- Tournament System (Swiss & Arena with Buchholz Tie-Breaks) ---
 let tournaments = []; // array of tournament objects
 
 function loadTournaments() {
@@ -363,9 +363,37 @@ function broadcastTournamentsUpdate() {
 }
 
 function getSortedStandings(t) {
-  return [...(t.players || [])].sort(
-    (a, b) => (b.points || 0) - (a.points || 0) || (b.wins || 0) - (a.wins || 0) || (b.rating || 1200) - (a.rating || 1200)
+  const players = t.players || [];
+  const pointsByKey = new Map();
+  for (const p of players) pointsByKey.set(p.key, p.points || 0);
+
+  const enriched = players.map((p) => {
+    const oppKeys = Array.isArray(p.opponents) ? p.opponents : [];
+    const buchholz = oppKeys.reduce((acc, k) => acc + (pointsByKey.get(k) || 0), 0);
+    return {
+      ...p,
+      played: p.played || 0,
+      points: p.points || 0,
+      wins: p.wins || 0,
+      draws: p.draws || 0,
+      losses: p.losses || 0,
+      missedRounds: p.missedRounds || 0,
+      withdrawn: !!p.withdrawn,
+      buchholz,
+    };
+  });
+
+  enriched.sort(
+    (a, b) =>
+      b.points - a.points ||
+      b.buchholz - a.buchholz ||
+      b.wins - a.wins ||
+      (a.withdrawn ? 1 : 0) - (b.withdrawn ? 1 : 0) ||
+      a.missedRounds - b.missedRounds ||
+      (b.rating || 1200) - (a.rating || 1200)
   );
+
+  return enriched.map((p, idx) => ({ ...p, rank: idx + 1 }));
 }
 
 function pairTournamentRound(t) {
@@ -378,25 +406,45 @@ function pairTournamentRound(t) {
     }
   }
 
-  // Pair adjacent players by Swiss points who are online
-  const available = standings.filter((p) => onlineByKey.has(p.key));
+  // Mark offline non-withdrawn players as missedRounds (Maça Girmedi)
+  const playerMap = new Map(t.players.map((p) => [p.key, p]));
+  const available = [];
+  for (const s of standings) {
+    const raw = playerMap.get(s.key);
+    if (!raw || raw.withdrawn) continue;
+    if (onlineByKey.has(s.key)) {
+      available.push(raw);
+    } else {
+      raw.missedRounds = (raw.missedRounds || 0) + 1;
+    }
+  }
+
   const used = new Set();
   let pairedAny = false;
 
   for (let i = 0; i < available.length; i++) {
     const pA = available[i];
     if (used.has(pA.key)) continue;
+    const prevOpps = new Set(Array.isArray(pA.opponents) ? pA.opponents : []);
+    // Prefer an opponent not played yet, else next closest in standings
     let pB = null;
     for (let j = i + 1; j < available.length; j++) {
-      if (!used.has(available[j].key)) {
+      if (!used.has(available[j].key) && !prevOpps.has(available[j].key)) {
         pB = available[j];
         break;
       }
     }
     if (!pB) {
-      // Bye point if odd number of players
+      for (let j = i + 1; j < available.length; j++) {
+        if (!used.has(available[j].key)) {
+          pB = available[j];
+          break;
+        }
+      }
+    }
+    if (!pB) {
+      // Bye point for odd active online player
       pA.points = (pA.points || 0) + 1;
-      pA.played = (pA.played || 0) + 1;
       continue;
     }
     used.add(pA.key);
@@ -414,7 +462,6 @@ function pairTournamentRound(t) {
   }
 
   if (!pairedAny) {
-    // If fewer than 2 enrolled players are online right now, finish cleanly
     t.status = 'finished';
     const top = getSortedStandings(t)[0];
     t.champion = top ? top.username : null;
@@ -433,6 +480,8 @@ function handleTournamentGameFinished(game) {
 
   if (wP) {
     wP.played = (wP.played || 0) + 1;
+    if (!Array.isArray(wP.opponents)) wP.opponents = [];
+    if (bP) wP.opponents.push(bP.key);
     if (game.winner === 'w') { wP.points = (wP.points || 0) + 2; wP.wins = (wP.wins || 0) + 1; wP.streak = (wP.streak || 0) + 1; }
     else if (game.winner === 'draw') { wP.points = (wP.points || 0) + 1; wP.draws = (wP.draws || 0) + 1; wP.streak = 0; }
     else { wP.losses = (wP.losses || 0) + 1; wP.streak = 0; }
@@ -440,6 +489,8 @@ function handleTournamentGameFinished(game) {
   }
   if (bP) {
     bP.played = (bP.played || 0) + 1;
+    if (!Array.isArray(bP.opponents)) bP.opponents = [];
+    if (wP) bP.opponents.push(wP.key);
     if (game.winner === 'b') { bP.points = (bP.points || 0) + 2; bP.wins = (bP.wins || 0) + 1; bP.streak = (bP.streak || 0) + 1; }
     else if (game.winner === 'draw') { bP.points = (bP.points || 0) + 1; bP.draws = (bP.draws || 0) + 1; bP.streak = 0; }
     else { bP.losses = (bP.losses || 0) + 1; bP.streak = 0; }
@@ -546,8 +597,13 @@ app.post('/api/tournaments/:id/join', (req, res) => {
   if (t.status === 'finished' || t.status === 'cancelled') return res.status(400).json({ error: 'Bu turnuva artık aktif değil.' });
 
   const key = u.username.toLowerCase();
-  if (!t.players.some((p) => p.key === key)) {
-    t.players.push({ key, username: u.username, rating: u.rating || 1200, points: 0, wins: 0, draws: 0, losses: 0, played: 0, streak: 0 });
+  const existing = t.players.find((p) => p.key === key);
+  if (existing) {
+    existing.withdrawn = false;
+    saveTournaments();
+    broadcastTournamentsUpdate();
+  } else {
+    t.players.push({ key, username: u.username, rating: u.rating || 1200, points: 0, wins: 0, draws: 0, losses: 0, played: 0, streak: 0, missedRounds: 0, withdrawn: false, opponents: [] });
     saveTournaments();
     broadcastTournamentsUpdate();
   }
@@ -560,13 +616,20 @@ app.post('/api/tournaments/:id/leave', (req, res) => {
 
   const t = tournaments.find((x) => x.id === req.params.id);
   if (!t) return res.status(404).json({ error: 'Turnuva bulunamadı.' });
-  if (t.status !== 'upcoming') return res.status(400).json({ error: 'Başlamış turnuvadan ayrılınamaz.' });
+  if (t.status === 'finished' || t.status === 'cancelled') {
+    return res.status(400).json({ error: 'Bu turnuva zaten sona erdi.' });
+  }
 
   const key = u.username.toLowerCase();
-  t.players = t.players.filter((p) => p.key !== key);
-  if (t.players.length === 0) {
-    t.status = 'cancelled';
-    t.cancelReason = 'Hiç katılımcı kalmadığı için iptal edildi.';
+  if (t.status === 'upcoming') {
+    t.players = t.players.filter((p) => p.key !== key);
+    if (t.players.length === 0) {
+      t.status = 'cancelled';
+      t.cancelReason = 'Hiç katılımcı kalmadığı için iptal edildi.';
+    }
+  } else if (t.status === 'active') {
+    const p = t.players.find((x) => x.key === key);
+    if (p) p.withdrawn = true;
   }
   saveTournaments();
   broadcastTournamentsUpdate();
