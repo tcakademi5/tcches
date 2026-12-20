@@ -1070,7 +1070,8 @@ async function loadTournamentsList() {
     wrap.className = 'tourn-list';
 
     for (const t of list) {
-      const joined = myKey && t.players.some((p) => p.key === myKey);
+      const joinedPlayer = myKey ? t.players.find((p) => p.key === myKey) : null;
+      const joinedActive = !!(joinedPlayer && !joinedPlayer.withdrawn);
       const isCreator = myKey && t.creatorKey === myKey;
       const statusLabel =
         t.status === 'active'
@@ -1085,14 +1086,34 @@ async function loadTournamentsList() {
       const card = document.createElement('div');
       card.className = 'tourn-item';
 
-      const standingsHtml = t.players.length > 0
-        ? `<div class="tourn-standings">${t.players.slice(0, 6).map((p, idx) =>
-            `<div class="tourn-standings-row">
-              <span>${idx === 0 && t.status === 'finished' ? '🏆' : `${idx + 1}.`} <strong class="clickable-player" data-tprofile="${escapeHtml(p.username)}">${escapeHtml(p.username)}</strong> (${p.rating})</span>
-              <span><strong>${p.points} puan</strong> • ${p.wins}G/${p.draws}B/${p.losses}M${p.streak >= 2 ? ' 🔥' : ''}</span>
-            </div>`
-          ).join('')}</div>`
-        : '';
+      const standingsRowsHtml = t.players
+        .map((p, idx) => {
+          const rank = p.rank || idx + 1;
+          const isMe = myKey && p.key === myKey;
+          const statusTag = p.withdrawn
+            ? '<span class="p-status-tag withdrawn">Ayrıldı</span>'
+            : p.missedRounds > 0 && p.played === 0
+            ? '<span class="p-status-tag noshow">Maça Girmedi</span>'
+            : p.missedRounds > 0
+            ? `<span class="p-status-tag noshow">${p.missedRounds} tur girmedi</span>`
+            : '';
+          return `<div class="tourn-standings-row${isMe ? ' me-row' : ''}${p.withdrawn ? ' is-withdrawn' : ''}" data-rank="${rank}" data-uname="${escapeHtml(p.username.toLowerCase())}">
+            <span>${rank === 1 && t.status === 'finished' ? '🏆' : `#${rank}`} <strong class="clickable-player" data-tprofile="${escapeHtml(p.username)}">${escapeHtml(p.username)}</strong> (${p.rating})${statusTag}</span>
+            <span><strong>${p.points} puan</strong> • ${p.played || 0} maç (${p.wins}G/${p.draws}B/${p.losses}M)${p.streak >= 2 ? ' 🔥' : ''}</span>
+          </div>`;
+        })
+        .join('');
+
+      const standingsBlock =
+        t.players.length > 0
+          ? `<div class="tourn-toolbar">
+               <input type="text" class="tourn-search-input" placeholder="Sıra no (örn: 298) veya isim ara..." />
+               <button type="button" class="mini-btn" data-tsearch="go">🔍 Git</button>
+               ${joinedPlayer ? '<button type="button" class="mini-btn" data-tsearch="me" style="background:#2d4a1e;border-color:#629924;color:#d6ffaa;">📍 Beni Bul</button>' : ''}
+               <div class="tourn-search-msg"></div>
+             </div>
+             <div class="tourn-standings">${standingsRowsHtml}</div>`
+          : '';
 
       card.innerHTML = `
         <div class="tourn-item-top">
@@ -1108,7 +1129,7 @@ async function loadTournamentsList() {
           <span>Kuran: <strong>${escapeHtml(t.creator)}</strong></span>
         </div>
         <div class="tourn-actions"></div>
-        ${standingsHtml}`;
+        ${standingsBlock}`;
 
       card.querySelectorAll('[data-tprofile]').forEach((el) => {
         el.addEventListener('click', () => {
@@ -1117,22 +1138,73 @@ async function loadTournamentsList() {
         });
       });
 
+      // Rank-number & name search + "Beni Bul" jump inside this tournament's standings
+      const searchInput = card.querySelector('.tourn-search-input');
+      const searchMsg = card.querySelector('.tourn-search-msg');
+      const standingsEl = card.querySelector('.tourn-standings');
+      const highlightRow = (rowEl) => {
+        if (!rowEl) return;
+        standingsEl.querySelectorAll('.jump-highlight').forEach((r) => r.classList.remove('jump-highlight'));
+        rowEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        rowEl.classList.add('jump-highlight');
+        setTimeout(() => rowEl.classList.remove('jump-highlight'), 2400);
+      };
+
+      const runTournJump = () => {
+        if (!searchInput || !standingsEl) return;
+        const q = searchInput.value.trim();
+        searchMsg.textContent = '';
+        if (!q) return;
+        if (/^\d+$/.test(q)) {
+          const rankNum = Number(q);
+          const row = standingsEl.querySelector(`.tourn-standings-row[data-rank="${rankNum}"]`);
+          if (row) {
+            highlightRow(row);
+          } else {
+            searchMsg.textContent = `Bu turnuvada toplam ${t.players.length} katılımcı var — #${rankNum} bulunamadı.`;
+          }
+        } else {
+          const low = q.toLowerCase();
+          const row = Array.from(standingsEl.querySelectorAll('.tourn-standings-row')).find((r) =>
+            (r.dataset.uname || '').includes(low)
+          );
+          if (row) {
+            highlightRow(row);
+          } else {
+            searchMsg.textContent = `"${q}" adlı katılımcı bu turnuvada bulunamadı.`;
+          }
+        }
+      };
+
+      const goBtn = card.querySelector('[data-tsearch="go"]');
+      if (goBtn) goBtn.addEventListener('click', runTournJump);
+      if (searchInput) searchInput.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); runTournJump(); } });
+
+      const meBtn = card.querySelector('[data-tsearch="me"]');
+      if (meBtn && standingsEl && myKey) {
+        meBtn.addEventListener('click', () => {
+          searchMsg.textContent = '';
+          const myRow = standingsEl.querySelector(`.tourn-standings-row[data-uname="${CSS.escape(myKey)}"]`);
+          if (myRow) highlightRow(myRow);
+        });
+      }
+
       const actBox = card.querySelector('.tourn-actions');
       if (t.status !== 'finished' && t.status !== 'cancelled') {
-        if (!joined) {
+        if (!joinedActive) {
           const jBtn = document.createElement('button');
           jBtn.type = 'button';
           jBtn.className = 'mini-btn';
           jBtn.style.cssText = 'background:#629924;border-color:#629924;color:#fff;padding:5px 10px;';
-          jBtn.textContent = '✅ Turnuvaya Katıl';
+          jBtn.textContent = joinedPlayer ? '🔄 Tekrar Katıl' : '✅ Turnuvaya Katıl';
           jBtn.addEventListener('click', () => tournamentAction(t.id, 'join'));
           actBox.appendChild(jBtn);
-        } else if (t.status === 'upcoming') {
+        } else {
           const lBtn = document.createElement('button');
           lBtn.type = 'button';
           lBtn.className = 'mini-btn danger';
           lBtn.style.padding = '5px 10px';
-          lBtn.textContent = 'Ayrıl';
+          lBtn.textContent = t.status === 'active' ? 'Turnuvadan Çekil' : 'Ayrıl';
           lBtn.addEventListener('click', () => tournamentAction(t.id, 'leave'));
           actBox.appendChild(lBtn);
         }

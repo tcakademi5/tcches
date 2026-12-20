@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="google-site-verification" content="OfVrMJfEi1IuMi3z5GjELsZiUF64tF3u28Gw-85TNfc" />
   <title>TC Chess • tcches — Ücretsiz Çevrimiçi, Botlu & Bulmacalı Satranç</title>
-  <meta name="description" content="TC Chess (tcches / tcchess) - Lichess tarzı ücretsiz çevrimiçi satranç oyna, turnuvalara katıl, yapay zeka botla kapış, ELO puanı kazan ve 200 zorlu satranç bulmacası çöz!" />
-  <meta name="keywords" content="TC Chess, tc chess, tcches, tcchess, tc ches, satranç, online satranç, çevrimiçi satranç, satranç turnuva, satranç bulmaca, botla satranç, lichess" />
+  <meta name="description" content="TC Chess (tcches / tcchess) - Ücretsiz çevrimiçi satranç oyna, turnuvalara katıl, yapay zeka botla kapış, ELO puanı kazan ve 200 zorlu satranç bulmacası çöz!" />
+  <meta name="keywords" content="TC Chess, tc chess, tcches, tcchess, tc ches, satranç, online satranç, çevrimiçi satranç, satranç turnuva, satranç bulmaca, botla satranç" />
   <meta name="robots" content="index, follow" />
   <meta property="og:title" content="TC Chess • tcches — Ücretsiz Çevrimiçi Satranç" />
   <meta property="og:description" content="TC Chess ile arkadaşlarınla veya rakiplerle canlı satranç oyna, turnuva kur, ELO rating kazan, 200 zorlu bulmaca çöz." />
@@ -73,7 +73,7 @@
 
       <div class="topbar-right">
         <button class="icon-btn" id="watchBtn" type="button" title="Canlı Maçları İzle"><span class="btn-ico">📺</span><span>İzle</span></button>
-        <button class="icon-btn" id="tournamentBtn" type="button" title="Lichess Tarzı Turnuvalar"><span class="btn-ico">🏟️</span><span>Turnuva</span></button>
+        <button class="icon-btn" id="tournamentBtn" type="button" title="TC Chess Turnuvalar"><span class="btn-ico">🏟️</span><span>Turnuva</span></button>
         <button class="icon-btn" id="profileSearchBtn" type="button" title="Oyuncu Profili Ara"><span class="btn-ico">🔍</span><span>Profil Ara</span></button>
         <button class="icon-btn" id="leaderboardBtn" type="button" title="ELO Liderlik Tablosu"><span class="btn-ico">🏆</span><span>Sıralama</span></button>
         <button class="icon-btn" id="historyBtn" type="button" title="Geçmiş Maçların & AI Analiz"><span class="btn-ico">📼</span><span>Geçmiş</span></button>
@@ -360,11 +360,11 @@
     </div>
   </div>
 
-  <!-- Lichess-style Tournament Modal -->
+  <!-- Tournament Modal -->
   <div class="modal-overlay hidden" id="tournamentModal">
     <div class="modal-card modal-wide">
       <div class="modal-header">
-        <span>🏟️ tcches Turnuvalar (Lichess Tarzı)</span>
+        <span>🏟️ TC Chess Turnuvalar</span>
         <button type="button" class="modal-close" id="closeTournamentBtn">✕</button>
       </div>
       <div class="modal-body">
@@ -382,14 +382,14 @@
         <form id="tournCreateForm" class="tourn-form hidden">
           <div class="field-group">
             <label for="tournNameInput">Turnuva Adı</label>
-            <input type="text" id="tournNameInput" placeholder="Örn: tcches Akşam Yıldırım Turnuvası" maxlength="40" required />
+            <input type="text" id="tournNameInput" placeholder="Örn: TC Chess Akşam Yıldırım Turnuvası" maxlength="40" required />
           </div>
           <div class="tourn-grid-2">
             <div class="field-group">
               <label for="tournFormatSelect">Format</label>
               <select id="tournFormatSelect">
                 <option value="swiss">İsviçre (Swiss)</option>
-                <option value="arena">Arena (Lichess Arena)</option>
+                <option value="arena">Arena</option>
               </select>
             </div>
             <div class="field-group">
