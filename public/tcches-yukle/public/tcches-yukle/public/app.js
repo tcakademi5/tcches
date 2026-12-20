@@ -204,6 +204,7 @@ const state = {
   waitingInQueue: false,
   activeRoomCode: null,
   pendingInviteRoom: new URLSearchParams(location.search).get('oda') || null,
+  pendingInviteTournament: new URLSearchParams(location.search).get('turnuva') || null,
   onlineTimed: false,
   whiteMs: 0,
   blackMs: 0,
@@ -295,6 +296,13 @@ function enterApp(user, token, offline = false) {
     tryJoinPendingInvite();
   }
 
+  if (state.pendingInviteTournament) {
+    const tid = state.pendingInviteTournament;
+    state.pendingInviteTournament = null;
+    tournamentModalEl.classList.remove('hidden');
+    switchTournTab('list', tid);
+  }
+
   renderPuzzlePanel();
   renderAll();
 }
@@ -351,10 +359,54 @@ authFormEl.addEventListener('submit', async (e) => {
     });
     const data = await res.json();
     if (!res.ok) {
+      // If login failed with 401 ("Kullanıcı bulunamadı") because Render free host restarted,
+      // check if this exact username+password was genuinely registered on this browser before!
+      if (state.authMode === 'login' && res.status === 401) {
+        const localMap = getLocalUsers();
+        const saved = localMap[username.toLowerCase()];
+        if (saved && saved.password === password) {
+          const restoreRes = await fetch(`${API_BASE}/api/restore-account`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              username: saved.username || username,
+              password,
+              rating: saved.rating || 1200,
+              wins: saved.wins || 0,
+              losses: saved.losses || 0,
+              draws: saved.draws || 0,
+              solvedPuzzles: saved.solvedPuzzles || [],
+              games: saved.games || [],
+            }),
+          });
+          const restoreData = await restoreRes.json();
+          if (restoreRes.ok) {
+            authSubmitBtn.disabled = false;
+            enterApp(restoreData.user, restoreData.token, false);
+            return;
+          }
+        }
+      }
       showAuthError(data.error || 'İşlem başarısız.');
       authSubmitBtn.disabled = false;
       return;
     }
+
+    // Save verified credentials & profile backup locally so free-tier restarts never wipe your account
+    const localMap = getLocalUsers();
+    const key = username.toLowerCase();
+    localMap[key] = {
+      ...(localMap[key] || {}),
+      username: data.user.username,
+      password,
+      rating: data.user.rating,
+      wins: data.user.wins,
+      losses: data.user.losses,
+      draws: data.user.draws,
+      solvedPuzzles: data.user.solvedPuzzles || [],
+    };
+    saveLocalUsers(localMap);
+
     authSubmitBtn.disabled = false;
     enterApp(data.user, data.token, false);
   } catch {
@@ -1028,15 +1080,15 @@ closeAnalysisBtn.addEventListener('click', () => {
   renderAll();
 });
 
-// --- Lichess-style Tournaments Modal ---
-function switchTournTab(tab) {
+// --- Tournaments Modal ---
+function switchTournTab(tab, focusTournId = null) {
   const isList = tab === 'list';
   tournListTab.classList.toggle('active', isList);
   tournCreateTab.classList.toggle('active', !isList);
   tournListView.classList.toggle('hidden', !isList);
   tournCreateForm.classList.toggle('hidden', isList);
   tournErrorEl.classList.remove('visible');
-  if (isList) loadTournamentsList();
+  if (isList) loadTournamentsList(focusTournId);
 }
 
 tournListTab.addEventListener('click', () => switchTournTab('list'));
@@ -1052,7 +1104,7 @@ function formatStartCountdown(startAt, status) {
   return m >= 60 ? `${Math.floor(m / 60)} sa ${m % 60} dk sonra` : `${m} dk ${String(s).padStart(2, '0')} sn sonra`;
 }
 
-async function loadTournamentsList() {
+async function loadTournamentsList(focusTournId = null) {
   tournListBody.innerHTML = '<div class="modal-empty">Turnuvalar yükleniyor...</div>';
   try {
     const res = await fetch(`${API_BASE}/api/tournaments`);
@@ -1219,6 +1271,23 @@ async function loadTournamentsList() {
           sBtn.addEventListener('click', () => tournamentAction(t.id, 'start'));
           actBox.appendChild(sBtn);
         }
+        // Share Tournament Invite Link Button
+        const shareBtn = document.createElement('button');
+        shareBtn.type = 'button';
+        shareBtn.className = 'mini-btn';
+        shareBtn.style.cssText = 'background:#24486e;border-color:#3893e8;color:#cce6ff;padding:5px 10px;';
+        shareBtn.textContent = '📤 Paylaş';
+        shareBtn.addEventListener('click', () => {
+          const base = location.protocol === 'file:' ? 'https://tcches.onrender.com' : location.origin;
+          const url = `${base}/?turnuva=${encodeURIComponent(t.id)}`;
+          if (navigator.share) {
+            navigator.share({ title: `TC Chess Turnuva: ${t.name}`, text: `TC Chess turnuvama katıl: ${t.name}`, url }).catch(() => {});
+          }
+          navigator.clipboard?.writeText(url).catch(() => {});
+          shareBtn.textContent = '✓ Link Kopyalandı!';
+          setTimeout(() => (shareBtn.textContent = '📤 Paylaş'), 1800);
+        });
+        actBox.appendChild(shareBtn);
       } else if (t.champion) {
         const champ = document.createElement('span');
         champ.style.cssText = 'font-size:0.8rem;color:#f3c169;font-weight:700;';
@@ -1226,9 +1295,18 @@ async function loadTournamentsList() {
         actBox.appendChild(champ);
       }
 
+      card.dataset.tournId = t.id;
       wrap.appendChild(card);
     }
     tournListBody.appendChild(wrap);
+    if (focusTournId) {
+      const targetCard = wrap.querySelector(`[data-tourn-id="${CSS.escape(focusTournId)}"]`);
+      if (targetCard) {
+        targetCard.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        targetCard.style.borderColor = '#3893e8';
+        targetCard.style.boxShadow = '0 0 0 2px rgba(56,147,232,0.5)';
+      }
+    }
   } catch {
     tournListBody.innerHTML = '<div class="modal-empty">Turnuva listesi yüklenemedi (sunucu bağlantısı gerekli).</div>';
   }
