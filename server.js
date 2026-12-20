@@ -22,6 +22,7 @@ app.use((req, res, next) => {
   next();
 });
 app.use(express.json({ limit: '1mb' }));
+app.use(express.static(path.join(__dirname, 'public', 'tcches-yukle', 'public')));
 app.use(express.static(path.join(__dirname, 'public')));
 app.use('/vendor', express.static(path.join(__dirname, 'node_modules', 'chess.js', 'dist', 'esm')));
 
