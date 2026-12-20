@@ -210,6 +210,22 @@ app.get('/api/me', (req, res) => {
   res.json({ user: publicUser(u) });
 });
 
+// +1 / -1 ELO rating delta for waiting-queue math quiz
+app.post('/api/rating-delta', (req, res) => {
+  const u = getUserByToken(getAuthTokenFromReq(req));
+  if (!u) return res.status(401).json({ error: 'Oturum geçersiz.' });
+  const rawDelta = Number(req.body.delta);
+  const delta = rawDelta > 0 ? 1 : rawDelta < 0 ? -1 : 0;
+  if (delta === 0) return res.status(400).json({ error: 'Geçersiz puan değişimi.' });
+  u.rating = Math.max(100, (u.rating || 1200) + delta);
+  saveUsers();
+  const uKey = u.username.toLowerCase();
+  for (const [, info] of clients.entries()) {
+    if (info.userKey === uKey) info.rating = u.rating;
+  }
+  res.json({ rating: u.rating, user: publicUser(u) });
+});
+
 
 app.get('/api/leaderboard', (req, res) => {
   const list = Object.values(users)
