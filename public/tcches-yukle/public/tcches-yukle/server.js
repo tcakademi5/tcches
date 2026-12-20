@@ -153,6 +153,40 @@ app.post('/api/register', (req, res) => {
   res.json({ token, user: publicUser(users[key]) });
 });
 
+// Seamless restore when free-tier host restarts and wipes users.json (only restores if user doesn't exist yet)
+app.post('/api/restore-account', (req, res) => {
+  const rawName = String(req.body.username || '').trim();
+  const password = String(req.body.password || '');
+  if (rawName.length < 3 || rawName.length > 20 || password.length < 4) {
+    return res.status(400).json({ error: 'Geçersiz hesap bilgisi.' });
+  }
+  const key = rawName.toLowerCase();
+  if (users[key]) {
+    if (hashPassword(password, users[key].salt) !== users[key].hash) {
+      return res.status(401).json({ error: 'Şifre hatalı.' });
+    }
+    const token = issueToken(key);
+    return res.json({ token, user: publicUser(users[key]) });
+  }
+
+  const salt = crypto.randomBytes(16).toString('hex');
+  const hash = hashPassword(password, salt);
+  users[key] = {
+    username: rawName,
+    salt,
+    hash,
+    rating: Math.max(100, Math.min(3500, Number(req.body.rating) || 1200)),
+    wins: Number(req.body.wins) || 0,
+    losses: Number(req.body.losses) || 0,
+    draws: Number(req.body.draws) || 0,
+    solvedPuzzles: Array.isArray(req.body.solvedPuzzles) ? req.body.solvedPuzzles : [],
+    tokens: [],
+    games: Array.isArray(req.body.games) ? req.body.games.slice(0, 25) : [],
+  };
+  const token = issueToken(key);
+  res.json({ token, user: publicUser(users[key]) });
+});
+
 app.post('/api/login', (req, res) => {
   const rawName = String(req.body.username || '').trim();
   const password = String(req.body.password || '');
