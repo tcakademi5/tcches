@@ -372,7 +372,7 @@ app.post('/api/puzzle-solved', (req, res) => {
   if (!u) return res.status(401).json({ error: 'Oturum geçersiz.' });
 
   const puzzleId = Number(req.body.puzzleId);
-  if (puzzleId >= 1 && puzzleId <= 200) {
+  if (puzzleId >= 1 && puzzleId <= 400) {
     if (!Array.isArray(u.solvedPuzzles)) u.solvedPuzzles = [];
     if (!u.solvedPuzzles.includes(puzzleId)) {
       u.solvedPuzzles.push(puzzleId);
