@@ -2188,7 +2188,9 @@ function scheduleBotMove() {
       }
       updateControls();
       renderAll();
-      if (!state.over) tryExecutePremove();
+      if (!state.over && state.premove) {
+        setTimeout(() => tryExecutePremove(), 40);
+      }
     }
   }, 320);
 }
@@ -2623,6 +2625,10 @@ function renderArrows() {
   if (state.analysis && state.analysisArrow) {
     svg += drawOneArrow(state.analysisArrow.from, state.analysisArrow.to, 'rgba(168, 85, 247, 0.88)', 18);
   }
+  // Queued Premove PURPLE arrow so the player sees their planned premove clearly
+  if (state.premove && (state.mode === 'online' || state.mode === 'bot') && !state.over) {
+    svg += drawOneArrow(state.premove.from, state.premove.to, 'rgba(168, 85, 247, 0.78)', 15);
+  }
   for (const c of state.circles) {
     const pt = squareToSvgCenter(c.sq);
     svg += `<circle cx="${pt.x}" cy="${pt.y}" r="43" fill="none" stroke="${c.color}" stroke-width="8" />`;
@@ -2927,7 +2933,7 @@ function tryExecutePremove() {
   clearPremove();
   const legal = state.chess.moves({ square: pm.from, verbose: true }).find((m) => m.to === pm.to);
   if (legal) {
-    commitMove(pm.from, pm.to, legal.flags.includes('p') ? 'q' : undefined);
+    executeMove(pm.from, pm.to, legal.promotion ? 'q' : undefined);
   } else {
     renderBoard();
   }

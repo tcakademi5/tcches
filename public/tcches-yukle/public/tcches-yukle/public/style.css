@@ -1128,23 +1128,25 @@ html, body {
   content: '';
   position: absolute;
   inset: 0;
-  background: rgba(155, 89, 255, 0.52);
+  background: rgba(135, 58, 232, 0.62) !important;
   pointer-events: none;
+  z-index: 1;
 }
 
 .square.premove-selected::before {
   content: '';
   position: absolute;
   inset: 0;
-  background: rgba(155, 89, 255, 0.36);
+  background: rgba(155, 89, 255, 0.45) !important;
   pointer-events: none;
+  z-index: 1;
 }
 
 .premove-dot {
-  width: 24%;
-  height: 24%;
+  width: 26%;
+  height: 26%;
   border-radius: 50%;
-  background: rgba(168, 85, 247, 0.65);
+  background: rgba(168, 85, 247, 0.78);
   position: relative;
   z-index: 3;
   pointer-events: none;
