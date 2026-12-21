@@ -929,6 +929,10 @@ function finishGame(game, winner, reason) {
     clearInterval(game.timer);
     game.timer = null;
   }
+  if (game.disconnectTimers) {
+    if (game.disconnectTimers.w) { clearTimeout(game.disconnectTimers.w); game.disconnectTimers.w = null; }
+    if (game.disconnectTimers.b) { clearTimeout(game.disconnectTimers.b); game.disconnectTimers.b = null; }
+  }
 
   const wUser = game.whiteUserKey ? users[game.whiteUserKey] : null;
   const bUser = game.blackUserKey ? users[game.blackUserKey] : null;
@@ -1058,6 +1062,7 @@ function startOnlineGame(entryA, entryB, tournamentMeta = null) {
     reason: null,
     drawOfferBy: null,
     timer: null,
+    disconnectTimers: { w: null, b: null },
     spectators: new Set(),
     tournamentId: tournamentMeta ? tournamentMeta.tournamentId : null,
     tournamentName: tournamentMeta ? tournamentMeta.tournamentName : null,
@@ -1092,6 +1097,57 @@ function detachFromActiveGame(ws, reason = 'disconnect') {
   finishGame(game, game.whiteWs === ws ? 'b' : 'w', reason);
 }
 
+function handleDisconnectFromGame(ws) {
+  const info = clients.get(ws);
+  if (!info || !info.gameId) return;
+  const game = games.get(info.gameId);
+  info.gameId = null;
+  if (!game || game.over) return;
+
+  const color = game.whiteWs === ws ? 'w' : game.blackWs === ws ? 'b' : null;
+  if (!color) return;
+  const userKey = color === 'w' ? game.whiteUserKey : game.blackUserKey;
+  const oppWs = color === 'w' ? game.blackWs : game.whiteWs;
+  const oppColor = color === 'w' ? 'b' : 'w';
+
+  // Give logged-in players a 35-second reconnect grace period (prevents instant mobile/Wi-Fi forfeit!)
+  if (userKey) {
+    if (!game.disconnectTimers) game.disconnectTimers = { w: null, b: null };
+    if (game.disconnectTimers[color]) clearTimeout(game.disconnectTimers[color]);
+    send(oppWs, { type: 'opponent_disconnected', seconds: 35 });
+    game.disconnectTimers[color] = setTimeout(() => {
+      if (!game.over) finishGame(game, oppColor, 'disconnect');
+    }, 35000);
+  } else {
+    finishGame(game, oppColor, 'disconnect');
+  }
+}
+
+function tryReattachActiveGame(ws, info) {
+  if (!info || !info.userKey) return false;
+  for (const g of games.values()) {
+    if (g.over) continue;
+    let color = null;
+    if (g.whiteUserKey === info.userKey) color = 'w';
+    else if (g.blackUserKey === info.userKey) color = 'b';
+    if (!color) continue;
+
+    if (color === 'w') g.whiteWs = ws;
+    else g.blackWs = ws;
+    info.gameId = g.id;
+    if (g.disconnectTimers && g.disconnectTimers[color]) {
+      clearTimeout(g.disconnectTimers[color]);
+      g.disconnectTimers[color] = null;
+    }
+    const snap = getGameSnapshot(g);
+    send(ws, { type: 'game_start', ...snap, color });
+    const oppWs = color === 'w' ? g.blackWs : g.whiteWs;
+    send(oppWs, { type: 'opponent_reconnected' });
+    return true;
+  }
+  return false;
+}
+
 wss.on('connection', (ws) => {
   const clientId = `u_${nextClientNum++}`;
   clients.set(ws, {
@@ -1121,6 +1177,7 @@ wss.on('connection', (ws) => {
           info.name = u.username;
           info.rating = u.rating || 1200;
           send(ws, { type: 'auth_ok', user: publicUser(u) });
+          tryReattachActiveGame(ws, info);
         } else {
           send(ws, { type: 'auth_fail' });
         }
@@ -1350,11 +1407,20 @@ wss.on('connection', (ws) => {
     }
     removeFromQueue(ws);
     removeHostRoom(ws);
-    detachFromActiveGame(ws, 'disconnect');
+    handleDisconnectFromGame(ws);
     clients.delete(ws);
     broadcastStats();
   });
 });
+
+// Keepalive ping every 25s so mobile networks & Render proxy never drop active matches
+setInterval(() => {
+  for (const ws of clients.keys()) {
+    if (ws.readyState === 1) {
+      try { ws.ping(); } catch { /* ignore */ }
+    }
+  }
+}, 25000);
 
 server.listen(PORT, '0.0.0.0', () => {
   console.log(`tcches sunucusu çalışıyor: http://localhost:${PORT}`);
