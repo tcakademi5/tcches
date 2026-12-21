@@ -5,11 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="google-site-verification" content="OfVrMJfEi1IuMi3z5GjELsZiUF64tF3u28Gw-85TNfc" />
   <title>TC Chess • tcches — Ücretsiz Çevrimiçi, Botlu & Bulmacalı Satranç</title>
-  <meta name="description" content="TC Chess (tcches / tcchess) - Ücretsiz çevrimiçi satranç oyna, turnuvalara katıl, yapay zeka botla kapış, ELO puanı kazan ve 200 zorlu satranç bulmacası çöz!" />
+  <meta name="description" content="TC Chess (tcches / tcchess) - Ücretsiz çevrimiçi satranç oyna, turnuvalara katıl, yapay zeka botla kapış, ELO puanı kazan ve 400 zorlu satranç bulmacası çöz!" />
   <meta name="keywords" content="TC Chess, tc chess, tcches, tcchess, tc ches, satranç, online satranç, çevrimiçi satranç, satranç turnuva, satranç bulmaca, botla satranç" />
   <meta name="robots" content="index, follow" />
   <meta property="og:title" content="TC Chess • tcches — Ücretsiz Çevrimiçi Satranç" />
-  <meta property="og:description" content="TC Chess ile arkadaşlarınla veya rakiplerle canlı satranç oyna, turnuva kur, ELO rating kazan, 200 zorlu bulmaca çöz." />
+  <meta property="og:description" content="TC Chess ile arkadaşlarınla veya rakiplerle canlı satranç oyna, turnuva kur, ELO rating kazan, 400 zorlu bulmaca çöz." />
   <meta property="og:type" content="website" />
   <link rel="stylesheet" href="style.css" />
 </head>
@@ -22,7 +22,7 @@
           <div class="auth-logo-icon" id="authLogoIcon"></div>
           <span>tc<span style="color: #bababa; font-weight: 400;">ches</span></span>
         </div>
-        <div class="auth-subtitle"><strong>TC Chess (tcches)</strong> — Çevrimiçi oyna, turnuva kur, ELO kazan ve 200 bulmaca çöz!</div>
+        <div class="auth-subtitle"><strong>TC Chess (tcches)</strong> — Çevrimiçi oyna, turnuva kur, ELO kazan ve 400 bulmaca çöz!</div>
       </div>
 
       <div class="auth-tabs">
@@ -80,6 +80,7 @@
         <button class="icon-btn" id="themeToggleBtn" type="button" title="Tahta Rengini Değiştir"><span class="btn-ico">🎨</span><span>Tahta</span></button>
         <button class="icon-btn" id="soundToggleBtn" type="button" title="Sesi Aç / Kapat"><span class="btn-ico">🔊</span><span>Ses</span></button>
         <div class="user-pill" id="userPill" title="Profil & ELO Puanın">
+          <span class="user-title-badge" id="headerTitleBadge">KLB</span>
           <span id="headerUsername">Oyuncu</span>
           <span class="user-rating-chip" id="headerRating">1200</span>
         </div>
@@ -92,7 +93,7 @@
       <aside class="left-col">
         <div class="nav-tabs">
           <button type="button" class="nav-tab active" id="navPlayTab">⚔️ Oyna</button>
-          <button type="button" class="nav-tab" id="navPuzzleTab">🧩 Bulmaca (200)</button>
+          <button type="button" class="nav-tab" id="navPuzzleTab">🧩 Bulmaca (400)</button>
         </div>
 
         <!-- PLAY PANEL -->
@@ -198,22 +199,23 @@
           </section>
         </div>
 
-        <!-- PUZZLE PANEL (200 Chapters: Kolay / Orta / Zor) -->
+        <!-- PUZZLE PANEL (400 Chapters: Kolay / Orta / Zor / Çok Zor) -->
         <div class="panel-view hidden" id="puzzlePanel">
           <section class="card puzzle-card">
             <div class="card-header">
               <span>🧩 Satranç Bulmacaları</span>
-              <span style="font-size: 0.74rem; color: #9be04e;" id="puzzleProgressText">0 / 200</span>
+              <span style="font-size: 0.74rem; color: #9be04e;" id="puzzleProgressText">0 / 400</span>
             </div>
             <div class="card-body">
               <div class="puzzle-progress-bar">
                 <div class="puzzle-progress-fill" id="puzzleProgressFill"></div>
               </div>
 
-              <div class="pill-grid cols-3" id="puzzleDiffSelector" style="margin-bottom: 2px;">
-                <button type="button" class="pill-btn active-blue" data-diff="easy">Kolay (70)</button>
-                <button type="button" class="pill-btn" data-diff="medium">Orta (70)</button>
-                <button type="button" class="pill-btn" data-diff="hard">Zor (60)</button>
+              <div class="pill-grid cols-2" id="puzzleDiffSelector" style="margin-bottom: 2px;">
+                <button type="button" class="pill-btn active-blue" data-diff="easy">Kolay (80)</button>
+                <button type="button" class="pill-btn" data-diff="medium">Orta (100)</button>
+                <button type="button" class="pill-btn" data-diff="hard">Zor (110)</button>
+                <button type="button" class="pill-btn" data-diff="extreme">🔥 Çok Zor (110)</button>
               </div>
 
               <div class="puzzle-grid" id="puzzleGrid"></div>
@@ -248,8 +250,43 @@
 
           <div class="board-wrap" id="boardWrap">
             <div class="board" id="board"></div>
-            <!-- Lichess-style Right-Click SVG Arrows & Circles Overlay -->
+            <!-- Right-Click SVG Arrows & Circles Overlay -->
             <svg class="arrow-layer" id="arrowLayer" viewBox="0 0 800 800" preserveAspectRatio="none"></svg>
+
+            <!-- Home Dashboard Overlay (Prevents self-play on idle home board) -->
+            <div class="home-overlay" id="homeOverlay">
+              <div class="home-card">
+                <div class="home-card-top">
+                  <span class="home-rank-pill" id="homeRankPill">⚔️ Kulüp Oyuncusu</span>
+                  <span class="home-elo-pill" id="homeEloPill">ELO 1200</span>
+                </div>
+                <h2 class="home-title">TC Chess Arenasına Hoş Geldin!</h2>
+                <p class="home-sub">Tahtada oynamak için aşağıdan bir mod seç — kendi kendine oynama kapalıdır.</p>
+                <div class="home-quick-grid">
+                  <button type="button" class="home-qbtn q-green" id="quickOnlineBtn">
+                    <span class="hq-ico">⚔️</span>
+                    <strong>Çevrimiçi Maç</strong>
+                    <small>Gerçek rakiple kapış</small>
+                  </button>
+                  <button type="button" class="home-qbtn q-gold" id="quickBotBtn">
+                    <span class="hq-ico">🤖</span>
+                    <strong>Botla Oyna</strong>
+                    <small>ELO dereceli yapay zeka</small>
+                  </button>
+                  <button type="button" class="home-qbtn q-red" id="quickExtremeBtn">
+                    <span class="hq-ico">🔥</span>
+                    <strong>Çok Zor Bulmaca</strong>
+                    <small>400 bölüm • 5-6 hamle mat</small>
+                  </button>
+                  <button type="button" class="home-qbtn q-blue" id="quickTournBtn">
+                    <span class="hq-ico">🏟️</span>
+                    <strong>Turnuvalar</strong>
+                    <small>Podyum & İsviçre sistemi</small>
+                  </button>
+                </div>
+                <div class="home-tips">💡 İpucu: Maçta sağ tıkla ok çiz • <code>F</code> tahtayı çevirir • <code>← / →</code> hamleleri gezer</div>
+              </div>
+            </div>
 
             <div class="promo-overlay" id="promoOverlay">
               <div class="promo-box">

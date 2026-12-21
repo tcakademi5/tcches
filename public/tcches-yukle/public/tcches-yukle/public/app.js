@@ -24,8 +24,16 @@ const brandIconEl = document.getElementById('brandIcon');
 const onlineDotEl = document.getElementById('onlineDot');
 const onlineCountTextEl = document.getElementById('onlineCountText');
 const gamesCountTextEl = document.getElementById('gamesCountText');
+const headerTitleBadgeEl = document.getElementById('headerTitleBadge');
 const headerUsernameEl = document.getElementById('headerUsername');
 const headerRatingEl = document.getElementById('headerRating');
+const homeOverlayEl = document.getElementById('homeOverlay');
+const homeRankPillEl = document.getElementById('homeRankPill');
+const homeEloPillEl = document.getElementById('homeEloPill');
+const quickOnlineBtn = document.getElementById('quickOnlineBtn');
+const quickBotBtn = document.getElementById('quickBotBtn');
+const quickExtremeBtn = document.getElementById('quickExtremeBtn');
+const quickTournBtn = document.getElementById('quickTournBtn');
 const watchBtn = document.getElementById('watchBtn');
 const tournamentBtn = document.getElementById('tournamentBtn');
 const profileSearchBtn = document.getElementById('profileSearchBtn');
@@ -323,10 +331,24 @@ function tryJoinPendingInvite() {
   }
 }
 
+function getTitleForRating(rating) {
+  const r = Number(rating) || 1200;
+  if (r >= 1900) return { code: 'GM', label: '👑 Büyükusta (GM)' };
+  if (r >= 1650) return { code: 'IM', label: '🏅 Uluslararası Usta (IM)' };
+  if (r >= 1450) return { code: 'FM', label: '🎖️ FIDE Ustası (FM)' };
+  if (r >= 1250) return { code: 'CM', label: '🛡️ Usta Adayı (CM)' };
+  if (r >= 1100) return { code: 'KLB', label: '⚔️ Kulüp Oyuncusu' };
+  return { code: 'ÇRK', label: '🌱 Satranç Çırağı' };
+}
+
 function updateUserHeader() {
   if (!state.user) return;
+  const rank = getTitleForRating(state.user.rating);
+  if (headerTitleBadgeEl) headerTitleBadgeEl.textContent = rank.code;
   headerUsernameEl.textContent = state.user.username;
   headerRatingEl.textContent = state.user.rating;
+  if (homeRankPillEl) homeRankPillEl.textContent = rank.label;
+  if (homeEloPillEl) homeEloPillEl.textContent = `ELO ${state.user.rating}`;
   updatePuzzleProgressUI();
 }
 
@@ -1731,7 +1753,7 @@ async function loadPublicProfile(username) {
         <div class="stat-box"><strong style="color:#f3c169;">${p.rating}</strong><span>ELO Puanı</span></div>
         <div class="stat-box"><strong>${p.totalGames}</strong><span>Toplam Maç</span></div>
         <div class="stat-box"><strong style="color:#9be04e;">${p.wins}G / ${p.draws}B / ${p.losses}M</strong><span>Skor</span></div>
-        <div class="stat-box"><strong style="color:#8dc8ff;">${p.solvedCount} / 200</strong><span>Bulmaca</span></div>
+        <div class="stat-box"><strong style="color:#8dc8ff;">${p.solvedCount} / ${PUZZLES.length}</strong><span>Bulmaca</span></div>
       </div>
       <div>
         <div class="section-label">🏆 Yendiği Rakipler</div>
@@ -1939,6 +1961,39 @@ function startBotGame() {
   if (state.chess.turn() !== state.myColor) scheduleBotMove();
 }
 
+function saveBotGameLocally(delta) {
+  if (!state.user) return;
+  const map = getLocalUsers();
+  const key = state.user.username.toLowerCase();
+  if (!map[key]) {
+    map[key] = { username: state.user.username, rating: state.user.rating, wins: 0, losses: 0, draws: 0, solvedPuzzles: [], games: [] };
+  }
+  map[key].rating = state.user.rating;
+  map[key].wins = state.user.wins || 0;
+  map[key].losses = state.user.losses || 0;
+  map[key].draws = state.user.draws || 0;
+  if (!Array.isArray(map[key].games)) map[key].games = [];
+  const moves = state.chess.history();
+  if (moves.length > 0) {
+    map[key].games.unshift({
+      id: `bot_${Date.now().toString(36)}`,
+      date: new Date().toISOString(),
+      mode: 'bot',
+      whiteName: state.whiteName,
+      blackName: state.blackName,
+      whiteRating: state.whiteRating,
+      blackRating: state.blackRating,
+      winner: state.winner,
+      reason: state.reason,
+      myColor: state.myColor,
+      ratingDelta: delta || 0,
+      moves,
+    });
+    if (map[key].games.length > 30) map[key].games = map[key].games.slice(0, 30);
+  }
+  saveLocalUsers(map);
+}
+
 async function reportBotGameResult(result) {
   if (!state.user) return;
   const botRating = BOT_RATINGS[state.botLevel] || 1250;
@@ -1967,6 +2022,7 @@ async function reportBotGameResult(result) {
       if (res.ok) {
         const data = await res.json();
         state.user = data.user;
+        saveBotGameLocally(data.ratingDelta);
         updateUserHeader();
         applyBotRatingDelta(data.ratingDelta);
         return;
@@ -1981,32 +2037,7 @@ async function reportBotGameResult(result) {
   else if (result === 'loss') state.user.losses = (state.user.losses || 0) + 1;
   else state.user.draws = (state.user.draws || 0) + 1;
 
-  const map = getLocalUsers();
-  const key = state.user.username.toLowerCase();
-  if (!map[key]) map[key] = { username: state.user.username, rating: state.user.rating, wins: 0, losses: 0, draws: 0, solvedPuzzles: [], games: [] };
-  map[key].rating = state.user.rating;
-  map[key].wins = state.user.wins;
-  map[key].losses = state.user.losses;
-  map[key].draws = state.user.draws;
-  if (!Array.isArray(map[key].games)) map[key].games = [];
-  if (state.chess.history().length > 0) {
-    map[key].games.unshift({
-      id: `local_${Date.now().toString(36)}`,
-      date: new Date().toISOString(),
-      mode: 'bot',
-      whiteName: state.whiteName,
-      blackName: state.blackName,
-      whiteRating: state.whiteRating,
-      blackRating: state.blackRating,
-      winner: state.winner,
-      reason: state.reason,
-      myColor: state.myColor,
-      ratingDelta: delta,
-      moves: state.chess.history(),
-    });
-    if (map[key].games.length > 25) map[key].games = map[key].games.slice(0, 25);
-  }
-  saveLocalUsers(map);
+  saveBotGameLocally(delta);
   updateUserHeader();
   applyBotRatingDelta(delta);
 }
@@ -2121,7 +2152,7 @@ function loadPuzzle(puzzleId) {
 
   const myName = state.user ? state.user.username : 'Oyuncu';
   const myRating = state.user ? state.user.rating : 1200;
-  const diffLabel = p.difficulty === 'easy' ? 'KOLAY' : p.difficulty === 'medium' ? 'ORTA' : 'ZOR';
+  const diffLabel = p.difficulty === 'easy' ? 'KOLAY' : p.difficulty === 'medium' ? 'ORTA' : p.difficulty === 'hard' ? 'ZOR' : 'ÇOK ZOR';
   const sideLabel = state.myColor === 'w' ? 'Beyaz' : 'Siyah';
   const goalText = p.goal || `${Math.ceil(p.moves.length / 2)} hamlede mat`;
 
@@ -2145,11 +2176,11 @@ async function markPuzzleSolved(puzzleId) {
   if (!Array.isArray(state.user.solvedPuzzles)) state.user.solvedPuzzles = [];
   if (!state.user.solvedPuzzles.includes(puzzleId)) {
     state.user.solvedPuzzles.push(puzzleId);
-    if (state.offlineMode) {
-      const map = getLocalUsers();
-      const key = state.user.username.toLowerCase();
-      if (map[key]) { map[key].solvedPuzzles = state.user.solvedPuzzles; saveLocalUsers(map); }
-    } else if (state.token) {
+    // Always persist locally so Render restarts never lose puzzle progress
+    const map = getLocalUsers();
+    const key = state.user.username.toLowerCase();
+    if (map[key]) { map[key].solvedPuzzles = [...state.user.solvedPuzzles]; saveLocalUsers(map); }
+    if (!state.offlineMode && state.token) {
       try {
         const res = await fetch(`${API_BASE}/api/puzzle-solved`, {
           method: 'POST',
@@ -2249,9 +2280,8 @@ puzzleNextBtn.addEventListener('click', () => {
 
 // --- Move Handling ---
 function canPlayerMovePiece(piece) {
-  if (!piece || state.over || state.mode === 'review' || state.mode === 'spectate') return false;
+  if (!piece || state.over || state.mode === 'review' || state.mode === 'spectate' || state.mode === 'sandbox') return false;
   if (state.viewPly !== null && state.viewPly < state.chess.history().length) return false;
-  if (state.mode === 'sandbox') return piece.color === state.chess.turn();
   if (state.mode === 'online' || state.mode === 'bot' || state.mode === 'puzzle') {
     if (state.botThinking) return false;
     return piece.color === state.myColor && state.chess.turn() === state.myColor;
@@ -2666,7 +2696,8 @@ function renderStatus() {
   if (state.waitingInQueue) { setStatus('Rakip bekleniyor... Başka bir oyuncu tıkladığında maç başlayacak.', ''); return; }
   if (state.activeRoomCode) { setStatus(`🔗 Özel oda (${state.activeRoomCode}) — Arkadaşın bekleniyor...`, ''); return; }
   if (state.mode === 'sandbox') {
-    setStatus(`Serbest tahta • Sıra ${turn === 'w' ? 'Beyazda' : 'Siyahta'}${state.chess.inCheck() ? ' — ŞAH!' : ''}`, '');
+    modeTagEl.textContent = 'ANA SAYFA';
+    setStatus('Hoş geldin! Çevrimiçi oyna, botla kapış, turnuvaya katıl veya 400 bulmacadan birini çöz.', '');
     return;
   }
   if (state.mode === 'bot') {
@@ -2689,6 +2720,9 @@ function updateControls() {
   drawBtn.disabled = !inActiveOnline;
   const showDrawOffer = inActiveOnline && state.drawOfferBy && state.drawOfferBy !== state.myColor;
   drawOfferBarEl.classList.toggle('visible', !!showDrawOffer);
+  if (homeOverlayEl) {
+    homeOverlayEl.classList.toggle('hidden', state.mode !== 'sandbox');
+  }
 }
 
 function renderAll() {
@@ -3036,6 +3070,36 @@ if (mathWaitFormEl) {
     mathWaitInputEl.focus();
   });
 }
+
+// --- Home Quick-Launch Buttons & Keyboard Shortcuts ---
+if (quickOnlineBtn) quickOnlineBtn.addEventListener('click', () => playOnlineBtn.click());
+if (quickBotBtn) quickBotBtn.addEventListener('click', () => playBotBtn.click());
+if (quickExtremeBtn) {
+  quickExtremeBtn.addEventListener('click', () => {
+    switchLeftTab('puzzle');
+    state.puzzleDiff = 'extreme';
+    syncPuzzleDiffButtons();
+    const solved = new Set((state.user && state.user.solvedPuzzles) || []);
+    const target = PUZZLES.find((p) => p.difficulty === 'extreme' && !solved.has(p.id))
+      || PUZZLES.find((p) => p.difficulty === 'extreme')
+      || PUZZLES[0];
+    if (target) loadPuzzle(target.id);
+  });
+}
+if (quickTournBtn) quickTournBtn.addEventListener('click', () => tournamentBtn.click());
+
+document.addEventListener('keydown', (e) => {
+  const tag = (e.target && e.target.tagName) ? e.target.tagName.toLowerCase() : '';
+  if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+  if (!authGateEl.classList.contains('hidden')) return;
+  if (e.key === 'f' || e.key === 'F') {
+    flipBtn.click();
+  } else if (e.key === 'ArrowLeft') {
+    navPrevBtn.click();
+  } else if (e.key === 'ArrowRight') {
+    navNextBtn.click();
+  }
+});
 
 // Boot
 connectWS();
