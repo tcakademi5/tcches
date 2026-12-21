@@ -79,10 +79,11 @@
         <button class="icon-btn" id="historyBtn" type="button" title="Geçmiş Maçların & AI Analiz"><span class="btn-ico">📼</span><span>Geçmiş</span></button>
         <button class="icon-btn" id="themeToggleBtn" type="button" title="Tahta Rengini Değiştir"><span class="btn-ico">🎨</span><span>Tahta</span></button>
         <button class="icon-btn" id="soundToggleBtn" type="button" title="Sesi Aç / Kapat"><span class="btn-ico">🔊</span><span>Ses</span></button>
-        <div class="user-pill" id="userPill" title="Profil & ELO Puanın">
+        <div class="user-pill" id="userPill" title="Kendi Profilini & Kategori ELO Puanlarını Gör" style="cursor:pointer;">
           <span class="user-title-badge" id="headerTitleBadge">KLB</span>
           <span id="headerUsername">Oyuncu</span>
           <span class="user-rating-chip" id="headerRating">1200</span>
+          <span class="streak-chip hidden" id="headerStreakChip" title="Galibiyet Serisi">🔥 0</span>
         </div>
         <button class="icon-btn logout" id="logoutBtn" type="button" title="Çıkış Yap">Çıkış</button>
       </div>
@@ -260,6 +261,12 @@
                   <span class="home-rank-pill" id="homeRankPill">⚔️ Kulüp Oyuncusu</span>
                   <span class="home-elo-pill" id="homeEloPill">ELO 1200</span>
                 </div>
+                <div class="home-cat-ratings" id="homeCatRatings">
+                  <span>⚡ Bullet <strong id="homeRatBullet">1200</strong></span>
+                  <span>🔥 Yıldırım <strong id="homeRatBlitz">1200</strong></span>
+                  <span>⏱️ Hızlı <strong id="homeRatRapid">1200</strong></span>
+                  <span>🏛️ Klasik <strong id="homeRatClassical">1200</strong></span>
+                </div>
                 <h2 class="home-title">TC Chess Arenasına Hoş Geldin!</h2>
                 <p class="home-sub">Tahtada oynamak için aşağıdan bir mod seç — kendi kendine oynama kapalıdır.</p>
                 <div class="home-quick-grid">
@@ -392,6 +399,13 @@
       <div class="modal-header">
         <span>🏆 ELO Liderlik Tablosu</span>
         <button type="button" class="modal-close" id="closeLeaderboardBtn">✕</button>
+      </div>
+      <div class="lb-cat-tabs" id="lbCatTabs">
+        <button type="button" class="lb-cat-tab active" data-cat="all">🏆 Genel</button>
+        <button type="button" class="lb-cat-tab" data-cat="bullet">⚡ Bullet</button>
+        <button type="button" class="lb-cat-tab" data-cat="blitz">🔥 Yıldırım</button>
+        <button type="button" class="lb-cat-tab" data-cat="rapid">⏱️ Hızlı</button>
+        <button type="button" class="lb-cat-tab" data-cat="classical">🏛️ Klasik</button>
       </div>
       <div class="modal-body" id="leaderboardBody">
         <div class="modal-empty">Yükleniyor...</div>

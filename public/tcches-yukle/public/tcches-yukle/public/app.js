@@ -24,12 +24,19 @@ const brandIconEl = document.getElementById('brandIcon');
 const onlineDotEl = document.getElementById('onlineDot');
 const onlineCountTextEl = document.getElementById('onlineCountText');
 const gamesCountTextEl = document.getElementById('gamesCountText');
+const userPillEl = document.getElementById('userPill');
 const headerTitleBadgeEl = document.getElementById('headerTitleBadge');
 const headerUsernameEl = document.getElementById('headerUsername');
 const headerRatingEl = document.getElementById('headerRating');
+const headerStreakChipEl = document.getElementById('headerStreakChip');
 const homeOverlayEl = document.getElementById('homeOverlay');
 const homeRankPillEl = document.getElementById('homeRankPill');
 const homeEloPillEl = document.getElementById('homeEloPill');
+const homeRatBulletEl = document.getElementById('homeRatBullet');
+const homeRatBlitzEl = document.getElementById('homeRatBlitz');
+const homeRatRapidEl = document.getElementById('homeRatRapid');
+const homeRatClassicalEl = document.getElementById('homeRatClassical');
+const lbCatTabsEl = document.getElementById('lbCatTabs');
 const quickOnlineBtn = document.getElementById('quickOnlineBtn');
 const quickBotBtn = document.getElementById('quickBotBtn');
 const quickExtremeBtn = document.getElementById('quickExtremeBtn');
@@ -341,14 +348,43 @@ function getTitleForRating(rating) {
   return { code: 'ÇRK', label: '🌱 Satranç Çırağı' };
 }
 
+function ensureClientRatings(u) {
+  const base = Number(u && u.rating) || 1200;
+  const r = (u && u.ratings && typeof u.ratings === 'object') ? u.ratings : {};
+  return {
+    bullet: typeof r.bullet === 'number' ? r.bullet : base,
+    blitz: typeof r.blitz === 'number' ? r.blitz : base,
+    rapid: typeof r.rapid === 'number' ? r.rapid : base,
+    classical: typeof r.classical === 'number' ? r.classical : base,
+  };
+}
+
+function getRatingCategoryFromTc(tc) {
+  if (tc === '1+0') return 'bullet';
+  if (tc === '3+2' || tc === '5+0') return 'blitz';
+  if (tc === '10+0') return 'rapid';
+  return 'classical';
+}
+
 function updateUserHeader() {
   if (!state.user) return;
   const rank = getTitleForRating(state.user.rating);
+  const r = ensureClientRatings(state.user);
+  state.user.ratings = r;
   if (headerTitleBadgeEl) headerTitleBadgeEl.textContent = rank.code;
   headerUsernameEl.textContent = state.user.username;
   headerRatingEl.textContent = state.user.rating;
+  if (headerStreakChipEl) {
+    const st = state.user.winStreak || 0;
+    headerStreakChipEl.textContent = `🔥 ${st}`;
+    headerStreakChipEl.classList.toggle('hidden', st < 2);
+  }
   if (homeRankPillEl) homeRankPillEl.textContent = rank.label;
-  if (homeEloPillEl) homeEloPillEl.textContent = `ELO ${state.user.rating}`;
+  if (homeEloPillEl) homeEloPillEl.textContent = `Genel ELO ${state.user.rating}`;
+  if (homeRatBulletEl) homeRatBulletEl.textContent = r.bullet;
+  if (homeRatBlitzEl) homeRatBlitzEl.textContent = r.blitz;
+  if (homeRatRapidEl) homeRatRapidEl.textContent = r.rapid;
+  if (homeRatClassicalEl) homeRatClassicalEl.textContent = r.classical;
   updatePuzzleProgressUI();
 }
 
@@ -566,6 +602,23 @@ function handleServerMessage(msg) {
       authOnlineTextEl.textContent = `${msg.onlineCount} çevrimiçi`;
       gamesCountTextEl.textContent = `• ${msg.activeGamesCount} oyun`;
       waitingBadgeEl.textContent = `${msg.waitingCount} bekliyor`;
+      if (msg.waitingByTc && tcSelector) {
+        tcSelector.querySelectorAll('.tc-tile').forEach((tile) => {
+          const tc = tile.dataset.tc;
+          const cnt = msg.waitingByTc[tc] || 0;
+          let dot = tile.querySelector('.tc-wait-dot');
+          if (cnt > 0) {
+            if (!dot) {
+              dot = document.createElement('i');
+              dot.className = 'tc-wait-dot';
+              tile.querySelector('span')?.appendChild(dot);
+            }
+            dot.textContent = `${cnt}`;
+          } else if (dot) {
+            dot.remove();
+          }
+        });
+      }
       if (!state.waitingInQueue && !state.activeRoomCode && state.mode !== 'online') {
         lobbyStatusTextEl.textContent =
           msg.waitingCount > 0 ? `${msg.waitingCount} kişi rakip bekliyor!` : 'Hazır';
@@ -871,29 +924,41 @@ function renderLeaderboardTable(list) {
   });
 }
 
-async function openLeaderboard() {
+let currentLbCategory = 'all';
+
+async function openLeaderboard(category = currentLbCategory) {
+  currentLbCategory = category;
+  if (lbCatTabsEl) {
+    lbCatTabsEl.querySelectorAll('.lb-cat-tab').forEach((b) => {
+      b.classList.toggle('active', b.dataset.cat === currentLbCategory);
+    });
+  }
   leaderboardModalEl.classList.remove('hidden');
   leaderboardBodyEl.innerHTML = '<div class="modal-empty">Yükleniyor...</div>';
   try {
-    const res = await fetch(`${API_BASE}/api/leaderboard`);
+    const res = await fetch(`${API_BASE}/api/leaderboard?category=${encodeURIComponent(currentLbCategory)}`);
     if (!res.ok) throw new Error('HTTP ' + res.status);
     const data = await res.json();
     renderLeaderboardTable(data.leaderboard || []);
   } catch {
     // Seamless local fallback so it NEVER shows an error even when offline
     const localMap = getLocalUsers();
-    const list = Object.values(localMap).map((u) => ({
-      username: u.username,
-      rating: u.rating || 1200,
-      wins: u.wins || 0,
-      draws: u.draws || 0,
-      losses: u.losses || 0,
-      solvedCount: Array.isArray(u.solvedPuzzles) ? u.solvedPuzzles.length : 0,
-    }));
+    const list = Object.values(localMap).map((u) => {
+      const r = ensureClientRatings(u);
+      return {
+        username: u.username,
+        rating: currentLbCategory === 'all' ? (u.rating || 1200) : r[currentLbCategory],
+        wins: u.wins || 0,
+        draws: u.draws || 0,
+        losses: u.losses || 0,
+        solvedCount: Array.isArray(u.solvedPuzzles) ? u.solvedPuzzles.length : 0,
+      };
+    });
     if (state.user && !list.some((x) => x.username.toLowerCase() === state.user.username.toLowerCase())) {
+      const r = ensureClientRatings(state.user);
       list.push({
         username: state.user.username,
-        rating: state.user.rating || 1200,
+        rating: currentLbCategory === 'all' ? (state.user.rating || 1200) : r[currentLbCategory],
         wins: state.user.wins || 0,
         draws: state.user.draws || 0,
         losses: state.user.losses || 0,
@@ -903,6 +968,20 @@ async function openLeaderboard() {
     list.sort((a, b) => b.rating - a.rating || b.wins - a.wins);
     renderLeaderboardTable(list);
   }
+}
+
+if (lbCatTabsEl) {
+  lbCatTabsEl.addEventListener('click', (e) => {
+    const btn = e.target.closest('.lb-cat-tab');
+    if (!btn) return;
+    openLeaderboard(btn.dataset.cat);
+  });
+}
+
+if (userPillEl) {
+  userPillEl.addEventListener('click', () => {
+    if (state.user) openProfileModalAndLoad(state.user.username);
+  });
 }
 
 leaderboardBtn.addEventListener('click', openLeaderboard);
@@ -1741,16 +1820,24 @@ async function loadPublicProfile(username) {
             .join('')
         : '<div style="font-size:0.8rem;color:var(--text-muted);">Henüz oynanan maç yok.</div>';
 
+    const pr = ensureClientRatings(p);
+    const pRank = getTitleForRating(p.rating);
     profileDetailViewEl.innerHTML = `
       <div class="profile-hero">
         <div>
-          <div style="font-size:1.25rem;font-weight:800;color:#fff;">👤 ${escapeHtml(p.username)}</div>
-          <div style="font-size:0.8rem;color:var(--text-muted);">TC Chess Oyuncu Profili</div>
+          <div style="font-size:1.25rem;font-weight:800;color:#fff;">👤 ${escapeHtml(p.username)} <span class="user-title-badge" style="vertical-align:middle;">${pRank.code}</span></div>
+          <div style="font-size:0.8rem;color:var(--text-muted);">${pRank.label}${p.bestStreak >= 2 ? ` • 🔥 En iyi seri: ${p.bestStreak}` : ''}</div>
         </div>
         <button type="button" class="mini-btn" id="backToSearchBtn">← Aramaya Dön</button>
       </div>
       <div class="profile-stats-grid">
-        <div class="stat-box"><strong style="color:#f3c169;">${p.rating}</strong><span>ELO Puanı</span></div>
+        <div class="stat-box"><strong style="color:#f3c169;">⚡ ${pr.bullet}</strong><span>Bullet</span></div>
+        <div class="stat-box"><strong style="color:#ff9d5c;">🔥 ${pr.blitz}</strong><span>Yıldırım</span></div>
+        <div class="stat-box"><strong style="color:#9be04e;">⏱️ ${pr.rapid}</strong><span>Hızlı</span></div>
+        <div class="stat-box"><strong style="color:#8dc8ff;">🏛️ ${pr.classical}</strong><span>Klasik</span></div>
+      </div>
+      <div class="profile-stats-grid" style="margin-top:6px;">
+        <div class="stat-box"><strong style="color:#f3c169;">${p.rating}</strong><span>Genel ELO</span></div>
         <div class="stat-box"><strong>${p.totalGames}</strong><span>Toplam Maç</span></div>
         <div class="stat-box"><strong style="color:#9be04e;">${p.wins}G / ${p.draws}B / ${p.losses}M</strong><span>Skor</span></div>
         <div class="stat-box"><strong style="color:#8dc8ff;">${p.solvedCount} / ${PUZZLES.length}</strong><span>Bulmaca</span></div>
@@ -2991,17 +3078,18 @@ function startMathWaitQuiz() {
 
 async function applyWaitMathRatingDelta(delta) {
   if (!state.user) return;
-  state.user.rating = Math.max(100, (state.user.rating || 1200) + delta);
+  const cat = getRatingCategoryFromTc(state.selectedTc);
+  const r = ensureClientRatings(state.user);
+  r[cat] = Math.max(100, r[cat] + delta);
+  state.user.ratings = r;
+  state.user.rating = Math.round((r.bullet + r.blitz + r.rapid + r.classical) / 4);
   updateUserHeader();
-  if (state.mode === 'sandbox') {
-    state.whiteRating = state.user.rating;
-    renderAll();
-  }
   // Persist to localStorage backup
   const localMap = getLocalUsers();
   const key = state.user.username.toLowerCase();
   if (localMap[key]) {
     localMap[key].rating = state.user.rating;
+    localMap[key].ratings = { ...r };
     saveLocalUsers(localMap);
   }
   // Persist to server
@@ -3013,15 +3101,16 @@ async function applyWaitMathRatingDelta(delta) {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${state.token}`,
         },
-        body: JSON.stringify({ delta }),
+        body: JSON.stringify({ delta, timeControl: state.selectedTc }),
       });
       if (res.ok) {
         const data = await res.json();
-        if (typeof data.rating === 'number' && state.user) {
-          state.user.rating = data.rating;
+        if (data.user && state.user) {
+          state.user = data.user;
           updateUserHeader();
           if (localMap[key]) {
-            localMap[key].rating = data.rating;
+            localMap[key].rating = data.user.rating;
+            localMap[key].ratings = data.user.ratings;
             saveLocalUsers(localMap);
           }
         }
