@@ -64,13 +64,43 @@ function hashPassword(password, salt) {
   return crypto.scryptSync(password, salt, 32).toString('hex');
 }
 
+function getRatingCategory(tcKey) {
+  if (tcKey === '1+0') return 'bullet';
+  if (tcKey === '3+2' || tcKey === '5+0') return 'blitz';
+  if (tcKey === '10+0') return 'rapid';
+  return 'classical';
+}
+
+function ensureUserRatings(u) {
+  const base = Number(u.rating) || 1200;
+  if (!u.ratings || typeof u.ratings !== 'object') {
+    u.ratings = { bullet: base, blitz: base, rapid: base, classical: base };
+  }
+  for (const k of ['bullet', 'blitz', 'rapid', 'classical']) {
+    if (typeof u.ratings[k] !== 'number' || !Number.isFinite(u.ratings[k])) {
+      u.ratings[k] = base;
+    }
+  }
+  return u.ratings;
+}
+
+function syncOverallRating(u) {
+  const r = ensureUserRatings(u);
+  u.rating = Math.round((r.bullet + r.blitz + r.rapid + r.classical) / 4);
+  return u.rating;
+}
+
 function publicUser(u) {
+  const r = ensureUserRatings(u);
   return {
     username: u.username,
     rating: u.rating || 1200,
+    ratings: { ...r },
     wins: u.wins || 0,
     losses: u.losses || 0,
     draws: u.draws || 0,
+    winStreak: u.winStreak || 0,
+    bestStreak: u.bestStreak || 0,
     solvedPuzzles: Array.isArray(u.solvedPuzzles) ? u.solvedPuzzles : [],
   };
 }
@@ -171,14 +201,24 @@ app.post('/api/restore-account', (req, res) => {
 
   const salt = crypto.randomBytes(16).toString('hex');
   const hash = hashPassword(password, salt);
+  const baseR = Math.max(100, Math.min(3500, Number(req.body.rating) || 1200));
+  const reqR = req.body.ratings && typeof req.body.ratings === 'object' ? req.body.ratings : null;
   users[key] = {
     username: rawName,
     salt,
     hash,
-    rating: Math.max(100, Math.min(3500, Number(req.body.rating) || 1200)),
+    rating: baseR,
+    ratings: {
+      bullet: Math.max(100, Math.min(3500, Number(reqR && reqR.bullet) || baseR)),
+      blitz: Math.max(100, Math.min(3500, Number(reqR && reqR.blitz) || baseR)),
+      rapid: Math.max(100, Math.min(3500, Number(reqR && reqR.rapid) || baseR)),
+      classical: Math.max(100, Math.min(3500, Number(reqR && reqR.classical) || baseR)),
+    },
     wins: Number(req.body.wins) || 0,
     losses: Number(req.body.losses) || 0,
     draws: Number(req.body.draws) || 0,
+    winStreak: Number(req.body.winStreak) || 0,
+    bestStreak: Number(req.body.bestStreak) || 0,
     solvedPuzzles: Array.isArray(req.body.solvedPuzzles) ? req.body.solvedPuzzles : [],
     tokens: [],
     games: Array.isArray(req.body.games) ? req.body.games.slice(0, 25) : [],
@@ -217,29 +257,40 @@ app.post('/api/rating-delta', (req, res) => {
   const rawDelta = Number(req.body.delta);
   const delta = rawDelta > 0 ? 1 : rawDelta < 0 ? -1 : 0;
   if (delta === 0) return res.status(400).json({ error: 'Geçersiz puan değişimi.' });
-  u.rating = Math.max(100, (u.rating || 1200) + delta);
+  const cat = getRatingCategory(req.body.timeControl || '10+0');
+  const r = ensureUserRatings(u);
+  r[cat] = Math.max(100, r[cat] + delta);
+  syncOverallRating(u);
   saveUsers();
   const uKey = u.username.toLowerCase();
   for (const [, info] of clients.entries()) {
     if (info.userKey === uKey) info.rating = u.rating;
   }
-  res.json({ rating: u.rating, user: publicUser(u) });
+  res.json({ rating: u.rating, category: cat, categoryRating: r[cat], ratings: { ...r }, user: publicUser(u) });
 });
 
 
 app.get('/api/leaderboard', (req, res) => {
+  const cat = String(req.query.category || 'all').toLowerCase();
+  const validCat = ['bullet', 'blitz', 'rapid', 'classical'].includes(cat) ? cat : 'all';
   const list = Object.values(users)
-    .map((u) => ({
-      username: u.username,
-      rating: u.rating || 1200,
-      wins: u.wins || 0,
-      losses: u.losses || 0,
-      draws: u.draws || 0,
-      solvedCount: Array.isArray(u.solvedPuzzles) ? u.solvedPuzzles.length : 0,
-    }))
+    .map((u) => {
+      const r = ensureUserRatings(u);
+      const displayRating = validCat === 'all' ? (u.rating || 1200) : r[validCat];
+      return {
+        username: u.username,
+        rating: displayRating,
+        ratings: { ...r },
+        wins: u.wins || 0,
+        losses: u.losses || 0,
+        draws: u.draws || 0,
+        winStreak: u.winStreak || 0,
+        solvedCount: Array.isArray(u.solvedPuzzles) ? u.solvedPuzzles.length : 0,
+      };
+    })
     .sort((a, b) => b.rating - a.rating || b.wins - a.wins)
     .slice(0, 30);
-  res.json({ leaderboard: list });
+  res.json({ category: validCat, leaderboard: list });
 });
 
 app.get('/api/history', (req, res) => {
@@ -296,13 +347,17 @@ app.get('/api/users/:username', (req, res) => {
     .map(([name, count]) => ({ name, count }))
     .sort((a, b) => b.count - a.count);
 
+  const r = ensureUserRatings(u);
   res.json({
     profile: {
       username: u.username,
       rating: u.rating || 1200,
+      ratings: { ...r },
       wins: u.wins || 0,
       draws: u.draws || 0,
       losses: u.losses || 0,
+      winStreak: u.winStreak || 0,
+      bestStreak: u.bestStreak || 0,
       totalGames: (u.wins || 0) + (u.draws || 0) + (u.losses || 0),
       solvedCount: Array.isArray(u.solvedPuzzles) ? u.solvedPuzzles.length : 0,
       defeatedOpponents,
@@ -340,11 +395,20 @@ app.post('/api/bot-result', (req, res) => {
   const botRating = BOT_RATINGS[level] || 1250;
   const score = result === 'win' ? 1 : result === 'draw' ? 0.5 : 0;
 
-  const delta = computeEloDelta(u.rating, botRating, score);
-  u.rating = Math.max(100, u.rating + delta);
-  if (result === 'win') u.wins = (u.wins || 0) + 1;
-  else if (result === 'loss') u.losses = (u.losses || 0) + 1;
-  else u.draws = (u.draws || 0) + 1;
+  const r = ensureUserRatings(u);
+  const delta = computeEloDelta(r.rapid, botRating, score);
+  r.rapid = Math.max(100, r.rapid + delta);
+  syncOverallRating(u);
+  if (result === 'win') {
+    u.wins = (u.wins || 0) + 1;
+    u.winStreak = (u.winStreak || 0) + 1;
+    u.bestStreak = Math.max(u.bestStreak || 0, u.winStreak);
+  } else if (result === 'loss') {
+    u.losses = (u.losses || 0) + 1;
+    u.winStreak = 0;
+  } else {
+    u.draws = (u.draws || 0) + 1;
+  }
 
   if (Array.isArray(req.body.moves) && req.body.moves.length > 0) {
     recordUserGame(u, {
@@ -734,10 +798,15 @@ function send(ws, data) {
 }
 
 function broadcastStats() {
+  const waitingByTc = {};
+  for (const item of waitingQueue) {
+    waitingByTc[item.timeControl] = (waitingByTc[item.timeControl] || 0) + 1;
+  }
   const payload = {
     type: 'stats',
     onlineCount: clients.size,
     waitingCount: waitingQueue.length,
+    waitingByTc,
     activeGamesCount: Array.from(games.values()).filter((g) => !g.over).length,
   };
   const raw = JSON.stringify(payload);
@@ -887,26 +956,46 @@ function finishGame(game, winner, reason) {
     moves: sanMoves,
   };
 
+  const cat = game.ratingCategory || getRatingCategory(game.timeControl);
+
   if (wUser && (!bUser || wUser !== bUser)) {
-    wUser.rating = Math.max(100, wUser.rating + wDelta);
-    if (winner === 'w') wUser.wins = (wUser.wins || 0) + 1;
-    else if (winner === 'b') wUser.losses = (wUser.losses || 0) + 1;
-    else wUser.draws = (wUser.draws || 0) + 1;
-    game.whiteRating = wUser.rating;
+    const wr = ensureUserRatings(wUser);
+    wr[cat] = Math.max(100, wr[cat] + wDelta);
+    syncOverallRating(wUser);
+    if (winner === 'w') {
+      wUser.wins = (wUser.wins || 0) + 1;
+      wUser.winStreak = (wUser.winStreak || 0) + 1;
+      wUser.bestStreak = Math.max(wUser.bestStreak || 0, wUser.winStreak);
+    } else if (winner === 'b') {
+      wUser.losses = (wUser.losses || 0) + 1;
+      wUser.winStreak = 0;
+    } else {
+      wUser.draws = (wUser.draws || 0) + 1;
+    }
+    game.whiteRating = wr[cat];
     const wInfo = clients.get(game.whiteWs);
     if (wInfo) wInfo.rating = wUser.rating;
-    if (sanMoves.length > 0) recordUserGame(wUser, { ...baseRecord, myColor: 'w', ratingDelta: wDelta });
+    if (sanMoves.length > 0) recordUserGame(wUser, { ...baseRecord, ratingCategory: cat, myColor: 'w', ratingDelta: wDelta });
   }
 
   if (bUser && (!wUser || wUser !== bUser)) {
-    bUser.rating = Math.max(100, bUser.rating + bDelta);
-    if (winner === 'b') bUser.wins = (bUser.wins || 0) + 1;
-    else if (winner === 'w') bUser.losses = (bUser.losses || 0) + 1;
-    else bUser.draws = (bUser.draws || 0) + 1;
-    game.blackRating = bUser.rating;
+    const br = ensureUserRatings(bUser);
+    br[cat] = Math.max(100, br[cat] + bDelta);
+    syncOverallRating(bUser);
+    if (winner === 'b') {
+      bUser.wins = (bUser.wins || 0) + 1;
+      bUser.winStreak = (bUser.winStreak || 0) + 1;
+      bUser.bestStreak = Math.max(bUser.bestStreak || 0, bUser.winStreak);
+    } else if (winner === 'w') {
+      bUser.losses = (bUser.losses || 0) + 1;
+      bUser.winStreak = 0;
+    } else {
+      bUser.draws = (bUser.draws || 0) + 1;
+    }
+    game.blackRating = br[cat];
     const bInfo = clients.get(game.blackWs);
     if (bInfo) bInfo.rating = bUser.rating;
-    if (sanMoves.length > 0) recordUserGame(bUser, { ...baseRecord, myColor: 'b', ratingDelta: bDelta });
+    if (sanMoves.length > 0) recordUserGame(bUser, { ...baseRecord, ratingCategory: cat, myColor: 'b', ratingDelta: bDelta });
   }
 
   if (wUser || bUser) saveUsers();
@@ -941,6 +1030,7 @@ function startOnlineGame(entryA, entryB, tournamentMeta = null) {
   const wUser = whiteInfo.userKey ? users[whiteInfo.userKey] : null;
   const bUser = blackInfo.userKey ? users[blackInfo.userKey] : null;
 
+  const cat = getRatingCategory(tcKey);
   const game = {
     id: gameId,
     chess: new Chess(),
@@ -950,8 +1040,9 @@ function startOnlineGame(entryA, entryB, tournamentMeta = null) {
     blackUserKey: blackInfo.userKey,
     whiteName: wUser ? wUser.username : whiteInfo.name,
     blackName: bUser ? bUser.username : blackInfo.name,
-    whiteRating: wUser ? wUser.rating : whiteInfo.rating,
-    blackRating: bUser ? bUser.rating : blackInfo.rating,
+    whiteRating: wUser ? ensureUserRatings(wUser)[cat] : whiteInfo.rating,
+    blackRating: bUser ? ensureUserRatings(bUser)[cat] : blackInfo.rating,
+    ratingCategory: cat,
     whiteDelta: 0,
     blackDelta: 0,
     timeControl: tcKey,
@@ -1049,13 +1140,17 @@ wss.on('connection', (ws) => {
 
         const tcKey = TIME_CONTROLS[msg.timeControl] ? msg.timeControl : '10+0';
 
-        // Match with an existing waiting player (prefer same TC, else first waiting)
-        let matchIdx = waitingQueue.findIndex(
-          (entry) => entry.ws !== ws && entry.ws.readyState === 1 && entry.timeControl === tcKey
-        );
-        if (matchIdx === -1) {
-          matchIdx = waitingQueue.findIndex((entry) => entry.ws !== ws && entry.ws.readyState === 1);
+        // Match STRICTLY with a waiting player in the EXACT SAME time control (random pairing when many wait!)
+        const matchingIndices = [];
+        for (let i = 0; i < waitingQueue.length; i++) {
+          const entry = waitingQueue[i];
+          if (entry.ws !== ws && entry.ws.readyState === 1 && entry.timeControl === tcKey) {
+            matchingIndices.push(i);
+          }
         }
+        const matchIdx = matchingIndices.length > 0
+          ? matchingIndices[Math.floor(Math.random() * matchingIndices.length)]
+          : -1;
 
         if (matchIdx !== -1) {
           const opponent = waitingQueue.splice(matchIdx, 1)[0];
