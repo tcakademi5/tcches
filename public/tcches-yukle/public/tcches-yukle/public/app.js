@@ -208,6 +208,10 @@ const state = {
   myColor: 'w',
   selectedSquare: null,
   legalTargets: [],
+  premove: null,         // { from, to } queued while waiting for opponent
+  premoveSelect: null,   // selected own piece square for premove
+  premoveTargets: [],    // array of destination squares for premoveSelect
+  analysisArrow: null,   // { from, to } purple best-move arrow in AI analysis
   lastMove: null,
   hintSquares: [],
   over: false,
@@ -688,6 +692,9 @@ function handleServerMessage(msg) {
       state.orientation = msg.color;
       state.selectedSquare = null;
       state.legalTargets = [];
+      state.premove = null;
+      state.premoveSelect = null;
+      state.premoveTargets = [];
       state.hintSquares = [];
       state.chatMessages = [];
       renderChat();
@@ -707,11 +714,27 @@ function handleServerMessage(msg) {
       state.viewPly = null;
       if (state.chess.history().length > prevLen) playMoveSound(msg.lastMove);
       renderAll();
+      tryExecutePremove();
       break;
     }
 
+    case 'opponent_disconnected':
+      if (state.mode === 'online' && !state.over) {
+        setStatus(`⚠️ Rakibin bağlantısı koptu — ${msg.seconds || 35} sn içinde dönmezse kazanacaksın.`, 'status-draw');
+      }
+      break;
+
+    case 'opponent_reconnected':
+      if (state.mode === 'online' && !state.over) {
+        setStatus('✅ Rakip yeniden bağlandı! Maç devam ediyor.', '');
+      }
+      break;
+
     case 'game_over':
       if (state.mode !== 'online') return;
+      state.premove = null;
+      state.premoveSelect = null;
+      state.premoveTargets = [];
       applyOnlineSnapshot(msg);
       state.viewPly = null;
       sound.gameEnd();
@@ -1149,6 +1172,7 @@ function loadGameForReview(g, runAI = false) {
 function clearAnalysisUI() {
   state.analysis = null;
   state.bestMoveSquares = [];
+  state.analysisArrow = null;
   analysisBoxEl.classList.add('hidden');
   evalBarWrapEl.classList.add('hidden');
 }
@@ -1156,11 +1180,13 @@ function clearAnalysisUI() {
 function updateAnalysisForPly(ply) {
   if (!state.analysis) {
     state.bestMoveSquares = [];
+    state.analysisArrow = null;
     return;
   }
   const info = ply > 0 ? state.analysis.plies[ply - 1] : null;
   if (!info) {
     state.bestMoveSquares = [];
+    state.analysisArrow = null;
     evalFillWhiteEl.style.height = '50%';
     evalLabelEl.textContent = '0.0';
     analysisAdviceEl.className = 'analysis-advice';
@@ -1175,13 +1201,15 @@ function updateAnalysisForPly(ply) {
   evalFillWhiteEl.style.height = `${whitePct}%`;
   evalLabelEl.textContent = Math.abs(info.evalCp) > 9000 ? (info.evalCp > 0 ? '+M' : '-M') : `${pawns >= 0 ? '+' : ''}${pawns.toFixed(1)}`;
 
-  // Advice & best-move highlight on board when mistake/inaccuracy/blunder
+  // Advice & PURPLE best-move arrow on EVERY move in analysis
   analysisAdviceEl.className = `analysis-advice ${info.cls}`;
   analysisAdviceEl.textContent = info.advice;
 
-  if (['inaccuracy', 'mistake', 'blunder'].includes(info.grade) && info.bestFrom && info.bestTo) {
-    state.bestMoveSquares = [info.bestFrom, info.bestTo];
+  if (info.bestFrom && info.bestTo) {
+    state.analysisArrow = { from: info.bestFrom, to: info.bestTo };
+    state.bestMoveSquares = ['inaccuracy', 'mistake', 'blunder'].includes(info.grade) ? [info.bestFrom, info.bestTo] : [];
   } else {
+    state.analysisArrow = null;
     state.bestMoveSquares = [];
   }
 }
@@ -2160,6 +2188,7 @@ function scheduleBotMove() {
       }
       updateControls();
       renderAll();
+      if (!state.over) tryExecutePremove();
     }
   }, 320);
 }
@@ -2507,6 +2536,8 @@ function renderBoard() {
 
       if (displayLastMove && (displayLastMove.from === sq || displayLastMove.to === sq)) sqEl.classList.add('last-move');
       if (state.bestMoveSquares.includes(sq)) sqEl.classList.add('best-sq');
+      if (isLive && state.premove && (state.premove.from === sq || state.premove.to === sq)) sqEl.classList.add('premove-sq');
+      if (isLive && state.premoveSelect === sq) sqEl.classList.add('premove-selected');
       if (isLive && state.hintSquares.includes(sq)) sqEl.classList.add('hint-sq');
       if (isLive && state.selectedSquare === sq) sqEl.classList.add('selected');
       if (kingCheckSq === sq) sqEl.classList.add('in-check');
@@ -2536,6 +2567,10 @@ function renderBoard() {
         const indicator = document.createElement('div');
         indicator.className = piece ? 'capture-ring' : 'move-dot';
         sqEl.appendChild(indicator);
+      } else if (isLive && state.premoveTargets.includes(sq)) {
+        const indicator = document.createElement('div');
+        indicator.className = 'premove-dot';
+        sqEl.appendChild(indicator);
       }
 
       boardEl.appendChild(sqEl);
@@ -2562,17 +2597,13 @@ function squareToSvgCenter(sq) {
 function renderArrows() {
   if (!arrowLayerEl) return;
   let svg = '';
-  for (const c of state.circles) {
-    const pt = squareToSvgCenter(c.sq);
-    svg += `<circle cx="${pt.x}" cy="${pt.y}" r="43" fill="none" stroke="${c.color}" stroke-width="8" />`;
-  }
-  for (const a of state.arrows) {
-    const p1 = squareToSvgCenter(a.from);
-    const p2 = squareToSvgCenter(a.to);
+  const drawOneArrow = (from, to, color, width = 17) => {
+    const p1 = squareToSvgCenter(from);
+    const p2 = squareToSvgCenter(to);
     const dx = p2.x - p1.x;
     const dy = p2.y - p1.y;
     const len = Math.hypot(dx, dy);
-    if (len < 10) continue;
+    if (len < 10) return '';
     const ux = dx / len;
     const uy = dy / len;
     const headLen = 34;
@@ -2585,9 +2616,19 @@ function renderArrows() {
     const leftY = lineEndY + ux * headWidth;
     const rightX = lineEndX + uy * headWidth;
     const rightY = lineEndY - ux * headWidth;
-
-    svg += `<line x1="${p1.x}" y1="${p1.y}" x2="${lineEndX}" y2="${lineEndY}" stroke="${a.color}" stroke-width="17" stroke-linecap="round" />`;
-    svg += `<polygon points="${endX},${endY} ${leftX},${leftY} ${rightX},${rightY}" fill="${a.color}" />`;
+    return `<line x1="${p1.x}" y1="${p1.y}" x2="${lineEndX}" y2="${lineEndY}" stroke="${color}" stroke-width="${width}" stroke-linecap="round" />`
+      + `<polygon points="${endX},${endY} ${leftX},${leftY} ${rightX},${rightY}" fill="${color}" />`;
+  };
+  // AI Analysis best-move PURPLE arrow (shown for every move in analysis)
+  if (state.analysis && state.analysisArrow) {
+    svg += drawOneArrow(state.analysisArrow.from, state.analysisArrow.to, 'rgba(168, 85, 247, 0.88)', 18);
+  }
+  for (const c of state.circles) {
+    const pt = squareToSvgCenter(c.sq);
+    svg += `<circle cx="${pt.x}" cy="${pt.y}" r="43" fill="none" stroke="${c.color}" stroke-width="8" />`;
+  }
+  for (const a of state.arrows) {
+    svg += drawOneArrow(a.from, a.to, a.color, 17);
   }
   arrowLayerEl.innerHTML = svg;
 }
@@ -2830,14 +2871,80 @@ function getSquareFromPoint(clientX, clientY) {
   return getSquareName(row, col);
 }
 
+// --- Premove (Ön Hamle) Engine (Purple Highlight + Auto-Play when Turn Arrives) ---
+function canPremoveNow() {
+  if (state.over || (state.mode !== 'online' && state.mode !== 'bot')) return false;
+  if (state.viewPly !== null && state.viewPly < state.chess.history().length) return false;
+  return state.chess.turn() !== state.myColor;
+}
+
+function getPremoveTargets(sq) {
+  const piece = state.chess.get(sq);
+  if (!piece || piece.color !== state.myColor) return [];
+  const f = FILES.indexOf(sq[0]);
+  const r = Number(sq[1]);
+  const out = [];
+  const add = (nf, nr) => {
+    if (nf >= 0 && nf <= 7 && nr >= 1 && nr <= 8) {
+      const t = FILES[nf] + nr;
+      if (t !== sq) out.push(t);
+    }
+  };
+  if (piece.type === 'p') {
+    const dir = piece.color === 'w' ? 1 : -1;
+    add(f, r + dir);
+    if ((piece.color === 'w' && r === 2) || (piece.color === 'b' && r === 7)) add(f, r + 2 * dir);
+    add(f - 1, r + dir);
+    add(f + 1, r + dir);
+  } else if (piece.type === 'n') {
+    for (const [df, dr] of [[-2,-1],[-2,1],[-1,-2],[-1,2],[1,-2],[1,2],[2,-1],[2,1]]) add(f + df, r + dr);
+  } else if (piece.type === 'k') {
+    for (let df = -1; df <= 1; df++) for (let dr = -1; dr <= 1; dr++) if (df || dr) add(f + df, r + dr);
+    if (piece.color === 'w' && sq === 'e1') { add(6, 1); add(2, 1); }
+    if (piece.color === 'b' && sq === 'e8') { add(6, 8); add(2, 8); }
+  } else {
+    const dirs = [];
+    if (piece.type === 'b' || piece.type === 'q') dirs.push([-1,-1],[-1,1],[1,-1],[1,1]);
+    if (piece.type === 'r' || piece.type === 'q') dirs.push([-1,0],[1,0],[0,-1],[0,1]);
+    for (const [df, dr] of dirs) {
+      for (let step = 1; step <= 7; step++) add(f + df * step, r + dr * step);
+    }
+  }
+  return out;
+}
+
+function clearPremove() {
+  state.premove = null;
+  state.premoveSelect = null;
+  state.premoveTargets = [];
+}
+
+function tryExecutePremove() {
+  if (!state.premove || state.over) return;
+  if (state.mode !== 'online' && state.mode !== 'bot') { clearPremove(); return; }
+  if (state.chess.turn() !== state.myColor) return;
+  const pm = state.premove;
+  clearPremove();
+  const legal = state.chess.moves({ square: pm.from, verbose: true }).find((m) => m.to === pm.to);
+  if (legal) {
+    commitMove(pm.from, pm.to, legal.flags.includes('p') ? 'q' : undefined);
+  } else {
+    renderBoard();
+  }
+}
+
 boardEl.addEventListener('contextmenu', (e) => e.preventDefault());
 
 boardEl.addEventListener('pointerdown', (e) => {
   const sq = getSquareFromPoint(e.clientX, e.clientY);
   if (!sq) return;
 
-  // Right-click starts drawing a Lichess arrow or circle
+  // Right-click cancels queued premove OR starts drawing an arrow/circle
   if (e.button === 2) {
+    if (state.premove || state.premoveSelect) {
+      clearPremove();
+      renderBoard();
+    }
     state.rightDragFrom = sq;
     return;
   }
@@ -2847,6 +2954,36 @@ boardEl.addEventListener('pointerdown', (e) => {
   // Left-click clears any drawn right-click arrows/circles
   if (state.arrows.length > 0 || state.circles.length > 0) {
     clearArrows();
+  }
+
+  // Handle PREMOVE click/drag when it's opponent's turn
+  if (canPremoveNow()) {
+    if (state.premoveSelect && state.premoveTargets.includes(sq)) {
+      state.premove = { from: state.premoveSelect, to: sq };
+      state.premoveSelect = null;
+      state.premoveTargets = [];
+      renderBoard();
+      return;
+    }
+    const piece = state.chess.get(sq);
+    if (!piece || piece.color !== state.myColor) {
+      clearPremove();
+      renderBoard();
+      return;
+    }
+    state.premoveSelect = sq;
+    state.premoveTargets = getPremoveTargets(sq);
+    renderBoard();
+
+    const ghost = document.createElement('div');
+    ghost.className = 'drag-ghost';
+    ghost.innerHTML = PIECE_SVGS[getPieceKey(piece)];
+    ghost.style.display = 'none';
+    ghost.style.left = `${e.clientX}px`;
+    ghost.style.top = `${e.clientY}px`;
+    document.body.appendChild(ghost);
+    state.drag = { from: sq, ghostEl: ghost, startX: e.clientX, startY: e.clientY, moved: false, isPremove: true };
+    return;
   }
 
   if (state.selectedSquare && state.legalTargets.some((m) => m.to === sq)) {
@@ -2872,7 +3009,7 @@ boardEl.addEventListener('pointerdown', (e) => {
   ghost.style.top = `${e.clientY}px`;
   document.body.appendChild(ghost);
 
-  state.drag = { from: sq, ghostEl: ghost, startX: e.clientX, startY: e.clientY, moved: false };
+  state.drag = { from: sq, ghostEl: ghost, startX: e.clientX, startY: e.clientY, moved: false, isPremove: false };
 });
 
 window.addEventListener('pointermove', (e) => {
@@ -2923,7 +3060,14 @@ window.addEventListener('pointerup', (e) => {
 
   if (drag.moved) {
     const dropSq = getSquareFromPoint(e.clientX, e.clientY);
-    if (dropSq && dropSq !== drag.from && state.legalTargets.some((m) => m.to === dropSq)) {
+    if (drag.isPremove) {
+      if (dropSq && dropSq !== drag.from && state.premoveTargets.includes(dropSq)) {
+        state.premove = { from: drag.from, to: dropSq };
+      }
+      state.premoveSelect = null;
+      state.premoveTargets = [];
+      renderBoard();
+    } else if (dropSq && dropSq !== drag.from && state.legalTargets.some((m) => m.to === dropSq)) {
       tryMove(drag.from, dropSq);
     } else {
       renderBoard();

@@ -1123,6 +1123,33 @@ html, body {
   pointer-events: none;
 }
 
+/* Purple Premove (Ön Hamle) Highlight */
+.square.premove-sq::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: rgba(155, 89, 255, 0.52);
+  pointer-events: none;
+}
+
+.square.premove-selected::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: rgba(155, 89, 255, 0.36);
+  pointer-events: none;
+}
+
+.premove-dot {
+  width: 24%;
+  height: 24%;
+  border-radius: 50%;
+  background: rgba(168, 85, 247, 0.65);
+  position: relative;
+  z-index: 3;
+  pointer-events: none;
+}
+
 .square.in-check::after {
   content: '';
   position: absolute;
